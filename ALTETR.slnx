@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ALTETR.App/ALTETR.App.csproj" />
+    <Project Path="src/ALTETR.Core/ALTETR.Core.csproj" />
+    <Project Path="src/ALTETR.Tests/ALTETR.Tests.csproj" />
+  </Folder>
+</Solution>

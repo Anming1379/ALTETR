@@ -1,0 +1,1015 @@
+namespace Altetr.Core;
+
+/// <summary>当前方块：种类 + 旋转态 + 包围盒左上角在场地中的位置（行号向下增长）。</summary>
+public readonly record struct ActivePiece(PieceKind Kind, Rotation Rotation, int X, int Y)
+{
+    public ActivePiece Moved(int dx, int dy) => this with { X = X + dx, Y = Y + dy };
+}
+
+/// <summary>
+/// 游戏引擎：纯逻辑、无 UI 依赖、完全确定。
+/// 时间以毫秒整数推进（<see cref="Update"/>），输入以 <see cref="Press"/>/<see cref="Release"/> 立即生效，
+/// 因此同一组 (种子, 输入序列, dt 序列) 必然得到同一结果，方便回放与测试。
+/// </summary>
+/// <summary>
+/// 引擎的完整可恢复状态。Zen 撤销/重做用：场地 400 字节 + 队列 + 计分与计时。
+/// </summary>
+public sealed record GameSnapshot(
+    byte[] Cells,
+    int BagDrawn,
+    PieceKind? Hold,
+    bool HoldUsed,
+    ActivePiece? Piece,
+    int PieceId,
+    PieceKind[] Next,
+    int Score,
+    int Lines,
+    int Combo,
+    int B2b,
+    int PiecesPlaced,
+    int ElapsedMs,
+    int ClutchCount,
+    LockResult? LastLock,
+    PlayState State,
+    int ReadyRemaining,
+    int FallAcc,
+    int LockResets,
+    bool LastActionWasRotation,
+    Kick LastKick,
+    bool LeftHeld,
+    bool RightHeld,
+    bool SoftHeld);
+
+public sealed class GameEngine
+{
+    private const int UndoLimit = 200;
+
+    private readonly GameConfig _config;
+    private readonly Board _board = new();
+    private readonly SevenBag _bag;
+    private readonly List<PieceKind> _next = new();
+    private readonly List<GameEvent> _events = new();
+    private readonly HashSet<GameAction> _pendingPresses = new();
+    private readonly List<GameSnapshot> _undoStack = new();
+    private readonly List<GameSnapshot> _redoStack = new();
+
+    // ---- 出块与持有 ----
+    private PieceKind? _hold;
+    private bool _holdUsed;
+    private ActivePiece? _piece;
+    private int _pieceId;
+
+    // ---- 状态 ----
+    private PlayState _state = PlayState.Ready;
+    private int _readyRemaining;
+
+    // ---- 统计 ----
+    private int _score;
+    private int _lines;
+    private int _combo = -1;
+    private int _b2b;
+    private int _piecesPlaced;
+    private int _elapsedMs;
+    private int _clutchCount;
+    private int _dropScore;   // 当前这一块靠下落赚到的分，撤销时要扣回去
+    private LockResult? _lastLock;
+
+    // ---- 输入 ----
+    private bool _leftHeld;
+    private bool _rightHeld;
+    private bool _softHeld;
+    private int _dir;
+    private int _dasElapsed;
+    private bool _arrRunning;
+    private int _arrElapsed;
+
+    // ---- 下落与锁定 ----
+    private int _fallAcc;
+    private int _lockElapsed;
+    private bool _lockRunning;
+    private int _lockResets;
+
+    // ---- Spin 判定 ----
+    private bool _lastActionWasRotation;
+    private Kick _lastKick;
+
+    public GameEngine(GameConfig config, int seed)
+    {
+        _config = config;
+        Seed = seed;
+        _bag = new SevenBag(seed);
+        Reset();
+    }
+
+    public GameConfig Config => _config;
+
+    public Board Board => _board;
+
+    public int Seed { get; }
+
+    public PlayState State => _state;
+
+    /// <summary>开局倒计时还剩多少毫秒（非 Ready 状态为 0）。</summary>
+    public int ReadyRemainingMs => _state == PlayState.Ready ? Math.Max(0, _readyRemaining) : 0;
+
+    public ActivePiece? CurrentPiece => _piece;
+
+    public PieceKind? HoldPiece => _hold;
+
+    public int Score => _score;
+
+    public int Lines => _lines;
+
+    /// <summary>40L 模式下是剩余行数，Zen 下为 0。</summary>
+    public int LinesRemaining => _config.Mode == GameMode.FortyLines
+        ? Math.Max(0, _config.RequiredLines - _lines)
+        : 0;
+
+    public int Combo => _combo;
+
+    /// <summary>B2B 计数，界面显示用 <see cref="B2bDisplay"/>。</summary>
+    public int B2b => _b2b;
+
+    /// <summary>第一次困难消行不计入，所以显示值等于计数减一。</summary>
+    public int B2bDisplay => Math.Max(0, _b2b - 1);
+
+    public int PiecesPlaced => _piecesPlaced;
+
+    public int ElapsedMs => _elapsedMs;
+
+    public double Seconds => _elapsedMs / 1000.0;
+
+    /// <summary>每秒方块数（PPS）。</summary>
+    public double Pps => _elapsedMs > 0 ? _piecesPlaced / (_elapsedMs / 1000.0) : 0;
+
+    public int ClutchCount => _clutchCount;
+
+    public LockResult? LastLock => _lastLock;
+
+    /// <summary>预览队列（不含当前方块）。</summary>
+    public bool CanUndo => _config.Mode == GameMode.Zen && _undoStack.Count > 0;
+
+    public bool CanRedo => _config.Mode == GameMode.Zen && _redoStack.Count > 0;
+
+    /// <summary>回到上一块落下之前。仅在 Zen 模式可用。</summary>
+    public bool Undo()
+    {
+        if (!CanUndo) return false;
+        _redoStack.Add(Capture());
+        var snapshot = Pop(_undoStack);
+
+        // 撤销要把方块挪回生成位（否则玩家不动它会在锁定延迟结束后又锁一次），
+        // 但重做必须逐字节还原，不然"撤销 → 移动 → 重做"之后位置就错乱了。
+        Apply(snapshot, respawnPiece: true);
+        return true;
+    }
+
+    /// <summary>撤销的反向操作。</summary>
+    public bool Redo()
+    {
+        if (!CanRedo) return false;
+        _undoStack.Add(Capture());
+        if (_undoStack.Count > UndoLimit) _undoStack.RemoveAt(0);
+        var snapshot = Pop(_redoStack);
+        Apply(snapshot, respawnPiece: false);
+        return true;
+    }
+
+    private static GameSnapshot Pop(List<GameSnapshot> stack)
+    {
+        var snapshot = stack[^1];
+        stack.RemoveAt(stack.Count - 1);
+        return snapshot;
+    }
+
+    private GameSnapshot Capture() => new(
+        _board.Snapshot(),
+        _bag.Drawn,
+        _hold,
+        _holdUsed,
+        _piece,
+        _pieceId,
+        _next.ToArray(),
+        _score - _dropScore,
+        _lines,
+        _combo,
+        _b2b,
+        _piecesPlaced,
+        _elapsedMs,
+        _clutchCount,
+        _lastLock,
+        _state,
+        _readyRemaining,
+        _fallAcc,
+        _lockResets,
+        _lastActionWasRotation,
+        _lastKick,
+        _leftHeld,
+        _rightHeld,
+        _softHeld);
+
+    private void Apply(GameSnapshot s, bool respawnPiece)
+    {
+        _board.Restore(s.Cells);
+        _bag.RestoreTo(s.BagDrawn);
+
+        _hold = s.Hold;
+        _holdUsed = s.HoldUsed;
+
+        if (s.Piece is { } restored)
+        {
+            if (!respawnPiece)
+            {
+                _piece = restored;
+            }
+            else
+            {
+                // 撤销后方块回到生成位重新开始，而不是停在刚才锁定的位置，
+                // 否则玩家不动它就会在锁定延迟结束后再次锁上。
+                var spawnX = Pieces.SpawnX(restored.Kind);
+                var spawnY = Pieces.SpawnY(restored.Kind);
+                _piece = Collides(restored.Kind, Rotation.Zero, spawnX, spawnY)
+                    ? restored with { Rotation = Rotation.Zero }
+                    : new ActivePiece(restored.Kind, Rotation.Zero, spawnX, spawnY);
+            }
+        }
+        else
+        {
+            _piece = null;
+        }
+
+        _pieceId = s.PieceId;
+
+        _next.Clear();
+        _next.AddRange(s.Next);
+
+        _score = s.Score;
+        _dropScore = 0;
+        _lines = s.Lines;
+        _combo = s.Combo;
+        _b2b = s.B2b;
+        _piecesPlaced = s.PiecesPlaced;
+        _elapsedMs = s.ElapsedMs;
+        _clutchCount = s.ClutchCount;
+        _lastLock = s.LastLock;
+
+        _state = s.State;
+        _readyRemaining = s.ReadyRemaining;
+
+        _fallAcc = s.FallAcc;
+        _lockResets = s.LockResets;
+        // 回到落块前的那一刻，但锁定计时必须重新开始，否则会立刻二次锁定。
+        _lockElapsed = 0;
+        _lockRunning = false;
+        _lastActionWasRotation = false;
+        _lastKick = default;
+
+        _leftHeld = s.LeftHeld;
+        _rightHeld = s.RightHeld;
+        _softHeld = s.SoftHeld;
+        _dir = 0;
+        _dasElapsed = 0;
+        _arrRunning = false;
+        _arrElapsed = 0;
+    }
+
+    public IReadOnlyList<PieceKind> NextQueue
+    {
+        get
+        {
+            EnsureQueue();
+            return _next.Take(_config.NextPreview).ToArray();
+        }
+    }
+
+    /// <summary>当前方块占据的绝对格子。</summary>
+    public (int X, int Y)[] CurrentCells
+    {
+        get
+        {
+            if (_piece is null) return Array.Empty<(int, int)>();
+            var p = _piece.Value;
+            var shape = Pieces.Shape(p.Kind, p.Rotation);
+            var cells = new (int X, int Y)[shape.Length];
+            for (var i = 0; i < shape.Length; i++) cells[i] = (p.X + shape[i].X, p.Y + shape[i].Y);
+            return cells;
+        }
+    }
+
+    /// <summary>幽灵块（硬降落点）的绝对格子。</summary>
+    public (int X, int Y)[] GhostCells
+    {
+        get
+        {
+            if (_piece is null) return Array.Empty<(int, int)>();
+            var p = _piece.Value;
+            var drop = 0;
+            while (!Collides(p.Kind, p.Rotation, p.X, p.Y + drop + 1)) drop++;
+
+            var shape = Pieces.Shape(p.Kind, p.Rotation);
+            var cells = new (int X, int Y)[shape.Length];
+            for (var i = 0; i < shape.Length; i++) cells[i] = (p.X + shape[i].X, p.Y + shape[i].Y + drop);
+            return cells;
+        }
+    }
+
+    // ================================================================ 生命周期
+
+    public void Reset()
+    {
+        _board.Clear();
+        _next.Clear();
+        EnsureQueue();
+
+        _hold = null;
+        _holdUsed = false;
+        _piece = null;
+        _pieceId++;
+
+        _state = PlayState.Ready;
+        _readyRemaining = _config.ReadyMs;
+        _events.Clear();
+
+        _score = 0;
+        _lines = 0;
+        _combo = -1;
+        _b2b = 0;
+        _piecesPlaced = 0;
+        _elapsedMs = 0;
+        _clutchCount = 0;
+        _lastLock = null;
+
+        _leftHeld = _rightHeld = _softHeld = false;
+        _dir = 0;
+        _dasElapsed = 0;
+        _arrRunning = false;
+        _arrElapsed = 0;
+        _fallAcc = 0;
+        _lockResets = 0;
+        _lastActionWasRotation = false;
+        _lastKick = default;
+
+        _undoStack.Clear();
+        _redoStack.Clear();
+        _pendingPresses.Clear();
+
+        SpawnNext();
+        Emit(GameEventKind.Ready);
+    }
+
+    public void Update(int deltaMs)
+    {
+        if (deltaMs <= 0) return;
+
+        if (_state == PlayState.Ready)
+        {
+            _readyRemaining -= deltaMs;
+            if (_readyRemaining > 0) return;
+
+            // 倒计时里多出来的时间还给正式计时，避免开局损失几毫秒。
+            var carry = -_readyRemaining;
+            _state = PlayState.Playing;
+            Emit(GameEventKind.Started);
+
+            // 倒计时里一直按住的方向键，在开局这一帧补上。
+            if (_pendingPresses.Count > 0)
+            {
+                foreach (var pending in _pendingPresses.ToArray()) Press(pending);
+                _pendingPresses.Clear();
+            }
+            Update(carry);
+            return;
+        }
+
+        if (_state != PlayState.Playing) return;
+
+        _elapsedMs += deltaMs;
+        UpdateHorizontal(deltaMs);
+        UpdateFall(deltaMs);
+        UpdateLock(deltaMs);
+    }
+
+    /// <summary>取走并清空待处理事件。</summary>
+    public GameEvent[] DrainEvents()
+    {
+        if (_events.Count == 0) return Array.Empty<GameEvent>();
+        var result = _events.ToArray();
+        _events.Clear();
+        return result;
+    }
+
+    // ================================================================ 输入
+
+    public void Press(GameAction action)
+    {
+        // 倒计时期间按住的移动键先记下来，开局那一帧再生效，
+        // 这样"看到 GO 之前就按住方向键"不会白按。
+        if (_state == PlayState.Ready)
+        {
+            if (action is GameAction.MoveLeft or GameAction.MoveRight or GameAction.SoftDrop)
+                _pendingPresses.Add(action);
+            return;
+        }
+
+        if (_state != PlayState.Playing || _piece is null) return;
+
+        switch (action)
+        {
+            case GameAction.MoveLeft:
+                _leftHeld = true;
+                StartHorizontal(-1);
+                break;
+            case GameAction.MoveRight:
+                _rightHeld = true;
+                StartHorizontal(1);
+                break;
+            case GameAction.SoftDrop:
+                _softHeld = true;
+                if (StepDown(scored: true)) _fallAcc = 0;
+                break;
+            case GameAction.HardDrop:
+                HardDrop();
+                break;
+            case GameAction.RotateCW:
+                RotateTo(_piece.Value.Rotation.CW());
+                break;
+            case GameAction.RotateCCW:
+                RotateTo(_piece.Value.Rotation.CCW());
+                break;
+            case GameAction.Rotate180:
+                RotateTo(_piece.Value.Rotation.Flip180());
+                break;
+            case GameAction.Hold:
+                SwapHold();
+                break;
+        }
+    }
+
+    public void Release(GameAction action)
+    {
+        _pendingPresses.Remove(action);
+
+        switch (action)
+        {
+            case GameAction.MoveLeft:
+                _leftHeld = false;
+                if (_dir < 0) OnHorizontalReleased();
+                break;
+            case GameAction.MoveRight:
+                _rightHeld = false;
+                if (_dir > 0) OnHorizontalReleased();
+                break;
+            case GameAction.SoftDrop:
+                _softHeld = false;
+                break;
+        }
+    }
+
+    private void StartHorizontal(int direction)
+    {
+        _dir = direction;
+        _dasElapsed = 0;
+        _arrRunning = false;
+        _arrElapsed = 0;
+        MoveOnce(direction);
+    }
+
+    private void OnHorizontalReleased()
+    {
+        if (_leftHeld && !_rightHeld)
+        {
+            _dir = -1;
+            _dasElapsed = 0;
+            _arrRunning = false;
+            _arrElapsed = 0;
+            MoveOnce(-1);
+            return;
+        }
+
+        if (_rightHeld && !_leftHeld)
+        {
+            _dir = 1;
+            _dasElapsed = 0;
+            _arrRunning = false;
+            _arrElapsed = 0;
+            MoveOnce(1);
+            return;
+        }
+
+        _dir = 0;
+        _arrRunning = false;
+    }
+
+    private void UpdateHorizontal(int dt)
+    {
+        if (_dir == 0 || _piece is null) return;
+
+        if (!_arrRunning)
+        {
+            _dasElapsed += dt;
+            if (_dasElapsed < _config.DasMs) return;
+
+            _arrRunning = true;
+            _arrElapsed = 0;
+            if (_config.ArrMs <= 0)
+            {
+                while (MoveOnce(_dir))
+                {
+                    // ARR = 0：一次推到墙边（或锁定）。
+                }
+            }
+
+            return;
+        }
+
+        if (_config.ArrMs <= 0) return;
+
+        _arrElapsed += dt;
+        while (_arrElapsed >= _config.ArrMs)
+        {
+            _arrElapsed -= _config.ArrMs;
+            if (!MoveOnce(_dir)) break;
+        }
+    }
+
+    private void UpdateFall(int dt)
+    {
+        if (_piece is null) return;
+
+        var gravity = _config.GravityMsPerCell;
+        var gravityDisabled = gravity > 1000;
+        if (gravityDisabled && !_softHeld) return;
+
+        // 软降用 SDF 换算出的高速，正常下落用重力本身（0 = sonic）。
+        var speed = _softHeld ? SoftDropMs() : gravity;
+        if (speed <= 0)
+        {
+            // sonic drop：直接落到底。SDF = ∞ 时按格计软降分。
+            while (StepDown(scored: _softHeld))
+            {
+            }
+
+            return;
+        }
+
+        _fallAcc += dt;
+        while (_fallAcc >= speed)
+        {
+            _fallAcc -= speed;
+            if (!StepDown(scored: _softHeld)) break;
+        }
+    }
+
+    /// <summary>
+    /// 软降每格耗时：重力 ÷ SDF。
+    /// SDF ≤ 0 表示 ∞（瞬间落底）；重力本身是 sonic 时也返回 0。
+    /// </summary>
+    private int SoftDropMs()
+    {
+        var gravity = _config.GravityMsPerCell;
+        if (_config.Sdf <= 0) return 0;
+        if (gravity > 1000) return 50;
+        if (gravity <= 0) return 0;
+        return Math.Max(1, gravity / _config.Sdf);
+    }
+
+    private void UpdateLock(int dt)
+    {
+        if (_piece is null) return;
+
+        if (!IsGrounded())
+        {
+            _lockRunning = false;
+            _lockElapsed = 0;
+            return;
+        }
+
+        if (!_lockRunning)
+        {
+            _lockRunning = true;
+            _lockElapsed = 0;
+        }
+
+        _lockElapsed += dt;
+        if (_lockElapsed >= _config.LockDelayMs) LockPiece();
+    }
+
+    // ================================================================ 移动与旋转
+
+    private bool Collides(PieceKind kind, Rotation rotation, int x, int y)
+    {
+        foreach (var (cx, cy) in Pieces.Shape(kind, rotation))
+            if (_board.IsBlocked(x + cx, y + cy))
+                return true;
+        return false;
+    }
+
+    private bool IsGrounded()
+    {
+        if (_piece is null) return false;
+        var p = _piece.Value;
+        return Collides(p.Kind, p.Rotation, p.X, p.Y + 1);
+    }
+
+    /// <summary>水平移动一格。返回 false 表示没动（撞墙）或移动导致锁定。</summary>
+    private bool MoveOnce(int dx)
+    {
+        if (_piece is null) return false;
+        var p = _piece.Value;
+        if (Collides(p.Kind, p.Rotation, p.X + dx, p.Y)) return false;
+
+        var id = _pieceId;
+        _piece = p.Moved(dx, 0);
+        _lastActionWasRotation = false;
+        AfterSuccessfulTransform();
+        return _pieceId == id;
+    }
+
+    /// <summary>下落一格。返回 false 表示已经到底或因此锁定。</summary>
+    private bool StepDown(bool scored)
+    {
+        if (_piece is null) return false;
+        var p = _piece.Value;
+        if (Collides(p.Kind, p.Rotation, p.X, p.Y + 1)) return false;
+
+        var id = _pieceId;
+        _piece = p.Moved(0, 1);
+        // 重力与软降不算"玩家动作"：旋转标记要留着，否则旋转后自然下落进槽的
+        // T-Spin / 全旋都不成立（横向移动仍然会清掉）。
+        if (scored)
+        {
+            _score += Scoring.SoftDropPerCell;
+            _dropScore += Scoring.SoftDropPerCell;
+        }
+        AfterSuccessfulTransform();
+        return _pieceId == id;
+    }
+
+    private bool RotateTo(Rotation target)
+    {
+        if (_piece is null) return false;
+        var p = _piece.Value;
+        if (p.Rotation == target) return false;
+
+        var kicks = _config.KickSet.Get(p.Kind, p.Rotation, target);
+        if (kicks.Length == 0) return false;
+
+        var id = _pieceId;
+        foreach (var kick in kicks)
+        {
+            var nx = p.X + kick.Dx;
+            var ny = p.Y + kick.Dy;
+            if (Collides(p.Kind, target, nx, ny)) continue;
+
+            _piece = new ActivePiece(p.Kind, target, nx, ny);
+            _lastActionWasRotation = true;
+            _lastKick = kick;
+            AfterSuccessfulTransform();
+            return _pieceId == id;
+        }
+
+        return false;
+    }
+
+    /// <summary>移动或旋转成功后的公共处理：刷新锁定延迟与重置计数。</summary>
+    private void AfterSuccessfulTransform()
+    {
+        if (_piece is null) return;
+
+        if (!IsGrounded())
+        {
+            _lockRunning = false;
+            _lockElapsed = 0;
+            return;
+        }
+
+        _lockRunning = true;
+        _lockElapsed = 0;
+        _lockResets++;
+
+        if (_config.MaxLockResets > 0 && _lockResets >= _config.MaxLockResets) LockPiece();
+    }
+
+    private void HardDrop()
+    {
+        if (_piece is null) return;
+
+        var cells = 0;
+        while (StepDown(scored: false)) cells++;
+
+        // 硬降一格都没下（方块已经贴底）时不算"移动"，旋转标记要留着，
+        // 否则「转进槽里再按硬降」这种最常见的 Spin 打法全部判不出来。
+        if (cells > 0) _lastActionWasRotation = false;
+
+        _score += cells * Scoring.HardDropPerCell;
+        _dropScore += cells * Scoring.HardDropPerCell;
+        LockPiece();
+    }
+
+    private void SwapHold()
+    {
+        if (_piece is null || !_config.AllowHold || _holdUsed) return;
+
+        var current = _piece.Value.Kind;
+        var incoming = _hold;
+        _hold = current;
+        _holdUsed = true;
+
+        _piece = null;
+        ResetPieceMotion();
+        SpawnNext(incoming);
+    }
+
+    private void ResetPieceMotion()
+    {
+        _dropScore = 0;
+        _fallAcc = 0;
+        _lockElapsed = 0;
+        _lockRunning = false;
+        _lockResets = 0;
+    }
+
+    // ================================================================ 锁定与结算
+
+    private void LockPiece()
+    {
+        if (_piece is null) return;
+
+        RecordUndo();
+
+        var piece = _piece.Value;
+        var cells = CurrentCells;
+        var spin = DetectSpin(piece, cells);
+
+        _board.Fill(cells, piece.Kind);
+        _piece = null;
+        _pieceId++;
+
+        var fullRows = _board.FindFullRows();
+        var lines = fullRows.Count;
+        if (lines > 0) _board.ClearRows(fullRows);
+        var allClear = _board.IsEmpty;
+
+        var (gained, result) = ResolveScore(piece.Kind, spin, lines, allClear, fullRows);
+        _score += gained;
+        _lines += lines;
+        _piecesPlaced++;
+        _lastLock = result;
+
+        Emit(GameEventKind.Lock, result);
+
+        // 40L：达到目标行数即结束，不再生成新块。
+        if (_config.Mode == GameMode.FortyLines && _lines >= _config.RequiredLines)
+        {
+            _state = PlayState.Finished;
+            Emit(GameEventKind.Finished, result);
+            return;
+        }
+
+        // 锁定位置整个在可见区之上算 Lock Out。
+        if (cells.All(c => c.Y < Board.VisibleTopRow))
+        {
+            if (_config.Mode == GameMode.Zen)
+            {
+                HandleBlockOut();
+                return;
+            }
+
+            _state = PlayState.Finished;
+            Emit(GameEventKind.GameOver, result);
+            return;
+        }
+
+        _holdUsed = false;
+        _lastActionWasRotation = false;
+        _lockResets = 0;
+        SpawnNext();
+    }
+
+    private void RecordUndo()
+    {
+        if (_config.Mode != GameMode.Zen) return;
+
+        _undoStack.Add(Capture());
+        if (_undoStack.Count > UndoLimit) _undoStack.RemoveAt(0);
+        _redoStack.Clear();
+    }
+
+    private (int Gained, LockResult Result) ResolveScore(PieceKind kind, SpinKind spin, int lines, bool allClear, List<int> clearedRows)
+    {
+        var difficult = Scoring.IsDifficult(spin, lines);
+
+        var gained = Scoring.Base(spin, lines);
+        if (difficult && _b2b > 0) gained = Scoring.ApplyB2b(gained);
+        if (allClear) gained += Scoring.AllClear;
+
+        if (lines > 0)
+        {
+            _combo++;
+            if (_combo > 0) gained += _combo * Scoring.ComboUnit;
+        }
+        else
+        {
+            _combo = -1;
+        }
+
+        if (difficult) _b2b++;
+        else if (lines > 0) _b2b = 0;
+        if (allClear) _b2b += 2;
+
+        var result = new LockResult(kind, lines, spin, allClear, _combo, _b2b, gained, difficult, clearedRows.ToArray());
+        return (gained, result);
+    }
+
+    /// <summary>
+    /// All-Mini+ 判定：先按三角落规则给 T 块判 Full / Mini，
+    /// 三角落不成立时退回"不可移动检测"，非 T 方块只能拿到 Mini。
+    /// </summary>
+    private SpinKind DetectSpin(ActivePiece piece, (int X, int Y)[] cells)
+    {
+        if (!_lastActionWasRotation) return SpinKind.None;
+
+        if (piece.Kind == PieceKind.T)
+        {
+            var (front, back) = TSpinCorners(piece);
+            var frontCount = front.Count(c => _board.IsBlocked(c.X, c.Y));
+            var backCount = back.Count(c => _board.IsBlocked(c.X, c.Y));
+
+            if (frontCount == 2 && backCount >= 1) return SpinKind.Full;
+
+            if (frontCount >= 1 && backCount == 2)
+            {
+                // 特殊踢墙 (|dx| = 1, dy = 2) 视为完整 T-Spin（对表 TETR.IO 的例外）。
+                if (Math.Abs(_lastKick.Dx) == 1 && _lastKick.Dy == 2) return SpinKind.Full;
+                return SpinKind.Mini;
+            }
+        }
+
+        return IsImmobile(cells) ? SpinKind.Mini : SpinKind.None;
+    }
+
+    /// <summary>不可移动检测：左、右、下三个方向都不能动。</summary>
+    private bool IsImmobile((int X, int Y)[] cells)
+    {
+        return !CanShift(cells, -1, 0)
+               && !CanShift(cells, 1, 0)
+               && !CanShift(cells, 0, 1);
+    }
+
+    /// <summary>整块往某个方向平移是否可行：所有目标格都必须可放。</summary>
+    private bool CanShift((int X, int Y)[] cells, int dx, int dy)
+    {
+        foreach (var (x, y) in cells)
+            if (_board.IsBlocked(x + dx, y + dy))
+                return false;
+        return true;
+    }
+
+    /// <summary>T 块的四个包围盒角，按旋转态分成"朝向前方的两个"和"后方的两个"。</summary>
+    private static ((int X, int Y)[] Front, (int X, int Y)[] Back) TSpinCorners(ActivePiece p)
+    {
+        var tl = (p.X, p.Y);
+        var tr = (p.X + 2, p.Y);
+        var bl = (p.X, p.Y + 2);
+        var br = (p.X + 2, p.Y + 2);
+
+        return p.Rotation switch
+        {
+            Rotation.Zero => (new[] { tl, tr }, new[] { bl, br }),
+            Rotation.R => (new[] { tr, br }, new[] { tl, bl }),
+            Rotation.Two => (new[] { bl, br }, new[] { tl, tr }),
+            _ => (new[] { tl, bl }, new[] { tr, br }),
+        };
+    }
+
+    // ================================================================ 出块
+
+    private void SpawnNext(PieceKind? forced = null)
+    {
+        var kind = forced ?? TakeFromQueue();
+        var rotation = Rotation.Zero;
+        var x = Pieces.SpawnX(kind);
+        var y = Pieces.SpawnY(kind);
+
+        if (Collides(kind, rotation, x, y))
+        {
+            // Zen 没有 Clutch：生成位被占就算顶出，直接清场重来。
+            if (_config.Mode == GameMode.Zen)
+            {
+                HandleBlockOut();
+                return;
+            }
+
+            if (!TryClutchSpawn(kind, rotation, x, ref y))
+            {
+                HandleBlockOut();
+                return;
+            }
+
+            _clutchCount++;
+            Emit(GameEventKind.TopOut, value: _clutchCount);
+        }
+
+        _piece = new ActivePiece(kind, rotation, x, y);
+        _pieceId++;
+
+        ResetPieceMotion();
+        _lastActionWasRotation = false;
+        _lastKick = default;
+
+        // 无重力（sonic）模式下生成即到底，避免方块停在半空。
+        if (_config.GravityMsPerCell == 0)
+        {
+            while (StepDown(scored: false))
+            {
+            }
+        }
+    }
+
+    /// <summary>Clutch：生成位置被占时，把方块向上顶，找一个不碰撞的生成行。</summary>
+    private bool TryClutchSpawn(PieceKind kind, Rotation rotation, int x, ref int y)
+    {
+        if (!_config.Clutch) return false;
+
+        for (var lift = 1; lift <= Board.BufferRows; lift++)
+        {
+            var candidate = y - lift;
+            if (candidate < 0) break;
+            if (Collides(kind, rotation, x, candidate)) continue;
+
+            y = candidate;
+            return true;
+        }
+
+        return false;
+    }
+
+    private void HandleBlockOut()
+    {
+        _piece = null;
+        _pieceId++;
+
+        if (_config.Mode == GameMode.Zen)
+        {
+            // Zen 永不结束：清空场地，保留分数与等级。
+            _board.Clear();
+            Emit(GameEventKind.TopOut, value: 0);
+            SpawnNext();
+            return;
+        }
+
+        _state = PlayState.Finished;
+        Emit(GameEventKind.GameOver);
+    }
+
+    private PieceKind TakeFromQueue()
+    {
+        EnsureQueue();
+        var kind = _next[0];
+        _next.RemoveAt(0);
+        EnsureQueue();
+        return kind;
+    }
+
+    private void EnsureQueue()
+    {
+        while (_next.Count < _config.NextPreview + 1) _next.Add(_bag.Next());
+    }
+
+    private void Emit(GameEventKind kind, LockResult? result = null, int value = 0) =>
+        _events.Add(new GameEvent(kind, result, value));
+
+    // ================================================================ 测试钩子
+    // 仅用于控制台断言：直接摆方块、移动、锁定，绕开输入层。
+
+    internal void DebugSetPiece(PieceKind kind, Rotation rotation, int x, int y, bool lastActionWasRotation)
+    {
+        _piece = new ActivePiece(kind, rotation, x, y);
+        _pieceId++;
+        _lastActionWasRotation = lastActionWasRotation;
+        _lastKick = default;
+        ResetPieceMotion();
+    }
+
+    internal bool DebugMove(int dx) => MoveOnce(dx);
+
+    internal bool DebugStepDown() => StepDown(scored: false);
+
+    internal bool DebugRotate(Rotation target) => RotateTo(target);
+
+    internal void DebugHardDrop() => HardDrop();
+
+    internal void DebugLock() => LockPiece();
+
+    internal int DebugLockResets => _lockResets;
+
+    internal bool DebugGrounded => IsGrounded();
+
+    internal bool DebugLastActionWasRotation
+    {
+        get => _lastActionWasRotation;
+        set => _lastActionWasRotation = value;
+    }
+
+    internal int DebugPiecesPlaced => _piecesPlaced;
+}

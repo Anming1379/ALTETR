@@ -1,0 +1,226 @@
+# ALTETR
+
+仿 TETR.IO 的离线俄罗斯方块（C# / .NET 10 / WPF），目前包含 **40 Lines** 与 **Zen** 两个模式。
+
+## 环境
+
+- Windows 10/11 x64
+- .NET SDK 10（开发）／ .NET 10 桌面运行时（运行框架依赖版本）
+- Inno Setup 6（仅打包需要，本机在 `D:\Program Files (x86)\Inno Setup 6`）
+
+## 运行
+
+```
+dotnet run --project src/ALTETR.App
+```
+
+## 分发
+
+打包一条命令，产出两个文件：
+
+```
+powershell -File installer/build.ps1 -Version 0.2.0
+  dist\ALTETR-0.2.0-setup.exe     -- 一键安装包（3.3 MB，框架依赖）
+  dist\ALTETR-0.2.0-portable.zip  -- 便携版（68 MB，自包含 .NET）
+```
+
+**一键安装包**：窗口是 `WizardStyle=modern dark includetitlebar hidebevels` +
+`WizardBackColor=#11111b`，和游戏同一套暗色；`SetupIconFile` 用同一个图标，标题栏也跟着换。
+双击就开始装，没有任何"下一步"——`DisableWelcomePage / DisableDirPage /
+DisableProgramGroupPage / DisableReadyPage / DisableFinishedPage` 全部关掉，只剩进度条。
+装到 `%LOCALAPPDATA%\Programs\ALTETR`（不需要管理员），自动创建桌面和开始菜单快捷方式，
+装完直接启动。启动前 `PrepareToInstall` 会检查 .NET 10 桌面运行时（查 `%ProgramFiles%\dotnet`、
+`%LOCALAPPDATA%\Microsoft\dotnet` 等位置的 `Microsoft.WindowsDesktop.App\10.*`），
+缺了就通过 urlmon 的 `URLDownloadToFileW` 从 `https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe`
+（永远指向最新补丁版，当前 10.0.15，约 60 MB）下载并 `/install /quiet /norestart` 静默装上，
+需要提权时自动走一次 `runas`；下载或安装失败才弹提示让人手动装。
+
+**图标**：源图 `D:\Anmin\Pictures\AbsentMotion\新项目 2.png`，用
+`powershell -File _tools\make_icon.ps1 -Source <png> -Target src\ALTETR.App\app.ico` 生成
+（去白底 → 裁正方形 → 16/24/32/48/64/128/256 七帧，PNG 压缩写 ICO）。
+csproj 里同时配了 `ApplicationIcon`（exe / 快捷方式读它）和 `<Resource Include="app.ico" />`
++ `Window.Icon="app.ico"`（标题栏 / 任务栏读的是窗口图标，光有 exe 图标不够）。
+
+**便携版**：解压即用，自带 .NET 运行时，目标机器什么都不用装。包里有一个空文件 `portable.flag`，
+程序启动时看到它就把存档写到自己旁边的 `data\` 目录（`AppStorage.ResolveDirectory`），
+删掉 `data` 就等于恢复出厂设置；没有这个标记文件时仍然写 `%LOCALAPPDATA%\ALTETR`。
+
+## 测试
+
+核心逻辑全部有无依赖的控制台断言，不需要测试框架：
+
+```
+dotnet run --project src/ALTETR.Tests            # 全部断言（踢墙表 / 形状 / 7-Bag / 场地 / 引擎）
+dotnet run --project src/ALTETR.Tests -- demo    # 控制台自动打一局 40 Lines
+```
+
+界面自检（本机截图不可靠时用，输出到 `%TEMP%\altetr-smoke-*.png`）：
+
+```
+dotnet run --project src/ALTETR.App -- --smoke           # 开局并注入一次硬降
+dotnet run --project src/ALTETR.App -- --smoke-menu      # 主菜单
+dotnet run --project src/ALTETR.App -- --smoke-settings  # 设置页（并拨一格滑条验证存档）
+dotnet run --project src/ALTETR.App -- --smoke-finish    # 结算面板
+dotnet run --project src/ALTETR.App -- --smoke-undo      # Zen 硬降后撤销
+dotnet run --project src/ALTETR.App -- --smoke-fx        # 四消粒子特效定格
+dotnet run --project src/ALTETR.App -- --smoke-hold      # 长按移动（验证每格一次音效）
+dotnet run --project src/ALTETR.App -- --smoke-cells     # 每格描边模式
+dotnet run --project src/ALTETR.App -- --smoke-about     # 关于面板
+dotnet run --project src/ALTETR.App -- --smoke-keys      # 改键链路（按下 Q 后 MoveLeft=Q，菜单提示隐藏）
+dotnet run --project src/ALTETR.App -- --smoke-hover     # 标题悬停态（变色 + 下划线 + 副标题换词）
+dotnet run --project src/ALTETR.App -- --smoke-countdown # 开局 3-2-1 倒计时
+dotnet run --project src/ALTETR.App -- --smoke-menu-early# 菜单入场动画中途
+```
+
+## 打包
+
+```
+installer\build.cmd            # 默认 0.1.0
+installer\build.ps1 -Version 0.2.0
+```
+
+产物：`dist\ALTETR-<版本>-setup.exe`（按用户安装，无需管理员权限；安装前检测 .NET 10 桌面运行时）。
+
+## 按键（默认，对齐 TETR.IO）
+
+| 操作 | 键位 |
+|---|---|
+| 左移 / 右移 | A / D（或小键盘 4 / 6） |
+| 软降 | W（或小键盘 8） |
+| 硬降 | S（或小键盘 5） |
+| 逆时针 / 顺时针 / 180 | ← / → / ↑（或小键盘 7 / 9 / 2） |
+| Hold | Shift（或小键盘 Enter） |
+| 重开 | R |
+| 撤销 / 重做（仅 Zen） | Ctrl+Z / Ctrl+Y |
+| 返回菜单 | 按住 Esc 满 1 秒（防误触） |
+| 打开设置 | 菜单中按 O 或点 SETTINGS |
+
+键位可以在设置页的 **CONTROLS / 按键** 分组里逐个重绑：点一下右侧的键名按钮，整个设置页
+进入"按任意键"状态（这时按 Esc 取消），按下想要的新键就写进存档。**一个键只能绑一个动作**——
+如果选中的键已经被别的动作占用，两个动作的键会自动对调，不会出现"某个动作突然没键可用"。
+改过任意一个键之后，主菜单底部那句默认键位提示会自动隐藏（它已经不准确了），
+按 CONTROLS 里的 `恢复默认键位` 才会重新出现。
+
+## 默认手感
+
+| 项目 | 默认值 |
+|---|---|
+| DAS | 100 ms |
+| ARR | 33 ms |
+| SDF | ∞（软降瞬间到底，每格 1 分） |
+| 锁定延迟 | 500 ms，最多 15 次移动重置（仅在触底时计数） |
+| 40L 重力 | 950 ms/格（约 0.06 G） |
+| Zen 重力 | Relaxed 950 / Engaging 400 / Spicy 60（ms/格） |
+| 预览 | 5 个，Hold 开启，幽灵块开启 |
+| 开局 | 3 / 2 / 1 各 700 ms，显示 GO 的同一帧正式开始 |
+| 外观 | 网格开、幻影块只描边、`CELL LINES` 默认关（只画整块外轮廓） |
+
+数值语义与 TETR.IO 一致：重力的 0 表示 sonic，> 1000 表示无自动下落。
+
+## 目录
+
+```
+src/ALTETR.Core       纯逻辑：场地、形状、7-Bag、踢墙表、引擎、计分
+src/ALTETR.App        WPF 表现层：自绘场地、HUD、设置、音效池、存档
+src/ALTETR.Tests      控制台断言 + 演示局 AI
+_tools/gen_kicks.js   由 teti 的 kicks.js 生成 KickTables.g.cs
+_tools/convert_audio.ps1  把 assets/sound 里的 ogg/mp3 转成游戏用的 PCM wav
+_reference/teti/      取数用的 teti 原始文件（不参与构建）
+installer/            Inno Setup 脚本与打包脚本
+assets/               字体与音效（构建时链接到输出目录）
+  sound/*.ogg         音效源文件（OGG）
+  sound/wav/se_*.wav  转换后的播放文件（游戏实际使用这一份）
+```
+
+## 实现要点
+
+- **确定性**：引擎以 1 ms 定步长推进（`GameEngine.Update`），输入立即生效，因此同一组
+  (种子, 输入序列, dt 序列) 必然得到同一结果，方便测试与以后加回放。
+- **踢墙表**：SRS / SRS+ / SRS-X 三套全部由 teti 的 `kicks.js` 生成，坐标约定 y 向下为正，
+  与内部行号一致，无需翻符号。生成脚本可重跑，以后加 NRS/ARS/Tetra-X 只改一行。
+- **Spin**：T 块按三角落规则判 Full/Mini，其余方块走不可移动检测（All-Spin / All-Mini+），
+  所以 L / J / S / Z / I / O 的旋也计入特殊消行，文字显示为 `L-SPIN DOUBLE` 之类。
+  重力、软降、以及"一格都没下的硬降"都**不会**清掉旋转标记——最后这条很关键，
+  否则「转进槽里再按硬降」这种最常见的打法永远判不出 Spin；只有真正移动过的横向位移会清掉。
+- **消行**：`Board.ClearRows` 采用自底向上的紧凑化，连续多行同时消不会串行搬错（有回归测试）。
+- **渲染**：`BoardView` 自绘，方块外观预生成冻结的 `DrawingGroup` 缓存，每帧只做平移复用。
+  棋盘固定最大 32 DIP/格，窗口放大后保持原尺寸、四周留白。
+- **像素对齐**：格子尺寸按物理像素取整，描边与网格线都是 1 物理像素宽、画在"从边界开始的那一列
+  像素"上，所以相邻两块的边线完全重叠、也不会错开半像素。
+- **描边**：默认只画整块外轮廓——每格只画"邻居不是同一块"的那几条边，公共边不画，
+  所以接缝处不会出现两次描边叠加导致的深色线；渲染分两遍（先铺全部填充、再统一描边），
+  相邻格的填充向外多铺半像素以消掉抗锯齿接缝。设置里的 `CELL LINES` 可以切回
+  "每格都画线"（公共边仍由左/上那一格画一次，不会变深）。
+- **Zen 撤销**：落块前保存整份状态（场地 400 字节 + 7-Bag 计数 + 队列 + 计分计时），
+  撤销时连 7-Bag 一起倒回，避免队列错位；下落得分不计入快照，防止反复撤销刷分；
+  撤销时方块回到生成位重新开始，不会停在刚才锁定的位置；
+  **重做则逐字节还原**（包括方块当时的坐标与旋转）。两者严格互逆——之前重做也会把方块
+  拽回生成位，导致"撤销 → 移动 → 再撤销/重做"之后状态错乱，现在由 `Apply(snapshot, respawnPiece)`
+  的参数区分：撤销 respawn、重做不 respawn。
+- **Zen 顶出**：不做 Clutch，生成位被占或整块锁在可见区之上时立刻清场（显示 RESET）并继续。
+- **倒计时输入**：Ready 阶段按住的左右/软降会先记下来，进入 Playing 的那一帧再真正生效，
+  所以看到 GO 之前按住方向键不会白按。
+- **音效**：`clear_tetris` 同时用于四消和特殊消行（Spin），普通消行用 `clear_line`，
+  40L 通关用 `win`；开局倒数每个数字响一次 `countdown`，显示 GO 的瞬间响 `go`。
+  源文件是 OGG（倒计时两个是浮点 wav），用 `_tools/convert_audio.ps1` 统一转成 PCM wav。
+- **播放器**：用 NAudio 自己混音，不用 `System.Media.SoundPlayer`——它底层是 winmm 的
+  `PlaySound`，整个进程同时只能响一个声音，新音效会把上一个掐断（长音像被截断、多键同按丢音）；
+  也不用 WPF 的 `MediaPlayer`——它的 `Open` 是异步的，启动后一两秒才就绪，开局倒计时会直接没声。
+  现在所有音效在启动时预解码成 44.1kHz 立体声 float 缓冲，一个 `WaveOutEvent` 持续输出
+  （显式转 16bit PCM，部分声卡对 float 支持不好），`Play` 只是把一段缓冲挂进混音器，延迟约 100ms 内。
+
+## 视觉与动效
+
+- **配色**取自 [Catppuccin Mocha](https://catppuccin.com/palette)：七种方块用同一套强调色
+  （teal / yellow / mauve / green / red / blue / peach），描边是同色相压暗的版本，
+  不用灰色边框；背景分 crust / mantle / base 三层。纯平面、直角、无渐变。
+- **方块本身没有任何动画**（无下落缓动、无落地弹跳、无生成缩放），只有 UI 层动效。
+- **背景流星雨**（`Views/MeteorLayer.cs`）：所有流星统一朝左上 → 右下划落（倾角固定 0.34），
+  统一的淡紫蓝色 `#BDC6E2`，不做随机角度也不做横向漂移；靠**远 / 中 / 近三层的视差**出层次
+  （速度 95 / 175 / 300 px/s，长度、粗细、亮度依次递增，头部 alpha 152 / 208 / 255）。每条拆成
+  "头 / 中段 / 尾巴"三段亮度递减（100% / 55% / 22%），没有渐变。
+  菜单透明度 0.7、局内 0.17（场地本身不透明，流星不会跑到方块后面干扰读盘），
+  消行时提亮再回落：普通消行到 0.42，四消和特殊消行（Spin）直接顶到 1.0，
+  用 `DiscreteDoubleKeyFrame` 在 0ms 瞬间冲上去，再用 760ms 缓出落回。位置按真实毫秒推进、绘制节流 30fps，掉帧也不变速。
+- **幻影块**只画描边（同色 2px，alpha 150），不填充，避免和真实方块混淆。
+- **设置界面**：分组（HANDLING 手感 / DISPLAY 显示 / ZEN 禅模式 / CONTROLS 按键），
+  **默认全部收起**，点分组标题才展开（标题左侧的方块 `+` / `−` 指示当前状态，右侧有中文摘要）；
+  数值项用滑条
+  （拖动即吸附到步进值，右侧显示当前值），开关项用方形滑动开关，禅模式重力用分段选择器
+  （RELAXED / ENGAGING / SPICY / **OFF**，OFF 就是不自动下落、软降照常）；
+  每条都有英文名 + 中文说明，其它界面保持英文。底部 `RESET` 一键恢复默认。
+- **主菜单按钮**：竖排等宽，依次上浮入场。底部一行中文提示
+  「WASD移动，↑↓←→旋转，shift更换并储存方块，Esc退出」，自定义过键位后自动隐藏。
+- **关于面板**：点主菜单的 `ALTETR` 标题打开。标题悬停时明确告诉玩家可点——文字从常规色
+  渐变到青色强调色（160ms 缓出）、下方淡入一条 2px 强调色下划线（那条线常驻占位、透明度
+  0↔1，所以不会顶动下面的按钮）、副标题 `OFFLINE TETRIS` 换成 `点击查看关于 / ABOUT`。
+  面板里显示作者 `Anming_cat`、
+  GitHub 地址（点击用默认浏览器打开）、版本号、`.NET 10 / WPF`，以及一句
+  「本项目由 AI 协助开发，如有 bug 请及时向我们反馈 OvO！！」。
+  按 Esc 或点 `关闭` 返回菜单。
+- **中间列尺寸锁死**：`BigHint`（HOLD ESC / GO 这类大提示）包了一层 `Viewbox`
+  （`StretchDirection=DownOnly`，`MaxWidth` 绑定场地宽度），结算面板也限制了 `MaxWidth`，
+  这样长文案只会在场地宽度内缩放/换行，不会把中间这个 Auto 列撑宽、顶得左右侧栏左右乱跳。
+- **游戏内提醒**：未开启 Caps Lock 时场地底部显示一行灰色小字 `大写锁定未开启 CAPS LOCK OFF`
+  （对局中才出现，任何按键都会刷新检查）；窗口失去焦点时场地上盖一层半透明暗色遮罩
+  `OUT OF FOCUS / 点击窗口回到游戏`，同时松开所有持续按键，避免回来时方块自己往墙上跑。
+- **结算面板**：除了 `R` 重试、`Esc` 回菜单，也提供 `RETRY` / `MENU` 两个按钮可以直接点。
+- **UI 动效**：菜单标题极慢呼吸（4.2s 一次，0.9 ↔ 1.0）、按钮按下缩小 0.975 后带回弹、
+  菜单按钮依次上浮入场、场景缩放交叉切换、开局侧栏错峰入场（HOLD 先、NEXT 逐条）、
+  HUD 分数与行数变化弹跳、动作文字超调缩放 + 下划线扫出 + 辉光衰减、
+  结算面板标题/数据/提示三段错峰上浮。
+  动作文字（TETRIS / T-SPIN / B2B / UNDO）放在**左侧栏中部**，不压在场地中央挡视线。
+- **缓出曲线**（都是"一开始最猛、尾巴慢慢收"）：
+  - 普通消行闪白：`alpha = 238 × (1-p)³`，前 40% 就掉掉七成亮度
+  - 锁定单格闪光：`alpha = 210 × (1-p)³`
+  - 特殊消行粒子：光束 `life^1.9`、火花/环 `life^2.8` 衰减；光带张开与扩散环半径用四次缓出
+- **特殊消行动效**（`Views/FxLayer.cs`，时间驱动、与帧率无关）：
+  - 四消：被消区域作为**一整块**爆发（贯穿场地的光带 + 白色核心 + 扩散环 + 上升光条），
+    场地也是整块闪白，不做逐行的横线；另有场地边框脉冲
+  - T-Spin：扩散光环 + 径向火花
+  - All Clear：金色粒子雨 + 大半径扩散环
+  - B2B：额外光条；Combo 5+：中心光环
+
+## 已知未实现
+
+Finesse 统计、Stride Mode、回放、Cheese/Backfire、DCD 与 IRS/IHS 缓冲。

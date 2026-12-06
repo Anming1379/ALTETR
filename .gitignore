@@ -1,0 +1,25 @@
+# 构建产物
+bin/
+obj/
+dist/
+*.user
+
+# 只用来取数的参考仓库（teti 原始文件，不参与构建）
+_reference/
+_work/
+
+# IDE
+.vs/
+.idea/
+*.suo
+
+# 系统垃圾
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# 自检截图 / 临时文件
+*.log
+
+# 旧版音效（改用 NAudio 之前的预处理产物，已不参与构建）
+assets/sound/old/

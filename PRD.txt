@@ -1,0 +1,18 @@
+# ALTETR
+
+---
+
+仿 tetr.io 的俄罗斯方块竞速游戏
+工作目录 D:\Awork\Pi\ALTETR
+
+---
+
+C# + .NET10 + WPF
+素材库 D:\Awork\Pi\ALTETR\assets
+极简主义设计风格
+
+---
+
+目前要两种游戏方式: 40 line, 禅模式
+
+游戏规则见 "D:\Awork\Pi\ALTETR\游戏规则相关.txt" 如果信息不够, 可以再搜

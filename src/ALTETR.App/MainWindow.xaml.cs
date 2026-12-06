@@ -1,0 +1,1439 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Altetr.App.Audio;
+using Altetr.App.Interop;
+using Altetr.App.Storage;
+using Altetr.App.Rendering;
+using Altetr.App.Views;
+using Altetr.Core;
+
+namespace Altetr.App;
+
+public partial class MainWindow : Window
+{
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly List<Action> _settingRefreshers = new();
+
+    private PlayerSettings _settings;
+    private PlayerRecords _records;
+
+    /// <summary>代码里回填控件值时置位，避免 ValueChanged/Checked 又反过来写设置。</summary>
+    private bool _settingsSync;
+
+    /// <summary>当前键位：物理键 → 游戏动作。</summary>
+    private readonly Dictionary<Key, GameAction> _keyByCode = new();
+
+    /// <summary>正在等待玩家按键的动作（设置里改键时用）。</summary>
+    private GameAction? _rebinding;
+
+    /// <summary>设置页里哪几个分组是展开的（重建行时保持状态）。</summary>
+    private readonly HashSet<string> _expandedSections = new();
+
+    private GameEngine? _engine;
+    private GameMode _mode = GameMode.FortyLines;
+
+    private long _lastFrameMs;
+    private long _hudAtMs;
+    private long _actionHideAtMs;
+    private long _actionShownAtMs;
+    private double _actionEmphasis = 1.0;
+
+    /// <summary>流星雨底噪：菜单亮、局内压暗，只在背景区可见（场地不透明）。</summary>
+    private const double MeteorMenuLevel = 0.7;
+
+    private const double MeteorGameLevel = 0.17;
+
+    /// <summary>GitHub 地址（暂时是占位，等仓库建好换掉这里就行）。</summary>
+    private const string GitHubUrl = "https://github.com/AnmingCat/ALTETR";
+
+    private PiecePreviewView[] NextPreviews => _nextPreviews ??= new[] { Next1, Next2, Next3, Next4, Next5 };
+
+    private PiecePreviewView[]? _nextPreviews;
+
+    /// <summary>开局倒计时：三个数，每个 700ms。</summary>
+    private const int CountdownStepMs = 700;
+
+    private int _countdownShown;
+    private long _escapeHeldAt = -1;
+    private PieceKind? _soundPieceKind;
+    private Rotation _soundRotation;
+    private int _soundPieceX;
+    private int _soundPiecesSeen;
+    private long _hintHideAtMs;
+    private long _hintShownAtMs;
+    private bool _running;
+
+    private readonly ScaleTransform _actionScale = new(1, 1);
+    private readonly ScaleTransform _hintScale = new(1, 1);
+    private readonly System.Windows.Media.Effects.DropShadowEffect _actionGlow = new()
+    {
+        BlurRadius = 2,
+        ShadowDepth = 0,
+        Opacity = 0.9,
+    };
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        CompositionTarget.Rendering += OnRendering;
+
+        // 标题栏跟随系统暗色主题（DWM 属性），窗口句柄要在 SourceInitialized 之后才有。
+        SourceInitialized += (_, _) => DarkTitleBar.Apply(this);
+
+        _settings = AppStorage.Load("settings.json", () => new PlayerSettings());
+        _records = AppStorage.Load("records.json", () => new PlayerRecords());
+
+        ActionText.RenderTransform = _actionScale;
+        ActionText.RenderTransformOrigin = new Point(0.5, 0.5);
+        _actionGlow.Color = ((SolidColorBrush)FindResource("AccentBrush")).Color;
+        ActionText.Effect = _actionGlow;
+
+        BigHint.RenderTransform = _hintScale;
+        BigHint.RenderTransformOrigin = new Point(0.5, 0.5);
+
+        ResultTitle.Effect = new System.Windows.Media.Effects.DropShadowEffect
+        {
+            Color = ((SolidColorBrush)FindResource("AccentBrush")).Color,
+            BlurRadius = 26,
+            ShadowDepth = 0,
+            Opacity = 0.55,
+        };
+
+        ApplyDisplaySettings();
+        ApplyKeyBindings();
+        UpdateBestText();
+        Meteors.SetLevel(MeteorMenuLevel, 900);
+        Anim.FadeIn(MenuRoot, 260);
+        PlayMenuIntro();
+    }
+
+    /// <summary>菜单元素错开上浮，营造"逐条刷出来"的层次。</summary>
+    private void PlayMenuIntro()
+    {
+        ResetTitleHover();
+        Anim.RiseIn(MenuTitle, 28, 480, 30);
+        Anim.Breathe(MenuTitle, 0.9, 1.0, 4200, delayMs: 620);
+        Anim.RiseIn(MenuSubtitle, 18, 400, 150);
+        var buttons = MenuButtons.Children.OfType<FrameworkElement>().ToArray();
+        for (var i = 0; i < buttons.Length; i++)
+            Anim.SlideIn(buttons[i], 0, 20, 420, 230 + i * 70);
+        Anim.RiseIn(BestText, 16, 380, 340);
+        UpdateMenuHints();
+        if (MenuHints.Visibility == Visibility.Visible) Anim.RiseIn(MenuHints, 14, 360, 420);
+    }
+
+    // ---------------------------------------------------------------- 自检接口
+
+    internal void SimulateKey(Key key, bool down)
+    {
+        var source = PresentationSource.FromVisual(this);
+        if (source is null) return;
+
+        RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key)
+        {
+            RoutedEvent = down ? Keyboard.PreviewKeyDownEvent : Keyboard.PreviewKeyUpEvent,
+        });
+    }
+
+    public double EngineSeconds => _engine?.Seconds ?? 0;
+
+    public int EnginePieces => _engine?.PiecesPlaced ?? 0;
+
+    public int EngineScore => _engine?.Score ?? 0;
+
+    internal void OpenSettingsForSmoke() => ShowSettings();
+
+    internal void OpenAboutForSmoke() => ShowAbout();
+
+    /// <summary>自检用：模拟把鼠标移到标题上。</summary>
+    internal void HoverTitleForSmoke()
+    {
+        OnTitleEnter(MenuTitle, new MouseEventArgs(Mouse.PrimaryDevice, 0));
+        MenuTitleUnderline.Opacity = 1;   // 动画在无渲染的冒烟截图里不一定推进，直接落定
+    }
+
+    internal string TitleHoverProbe() =>
+        $"hover=({((SolidColorBrush)MenuTitle.Foreground).Color})/({MenuTitleUnderline.Opacity})/{MenuSubtitle.Text}";
+
+    /// <summary>自检用：直接进入某个动作的"按任意键"状态。</summary>
+    internal void StartRebindForSmoke(GameAction action)
+    {
+        _rebinding = action;
+        RefreshSettingsRows();
+    }
+
+    /// <summary>自检用：当前键位是不是自定义过（主菜单提示是否隐藏）。</summary>
+    internal bool KeysCustomized => KeyBindings.IsCustomized(_settings);
+
+    internal bool MenuHintVisible => MenuHints.Visibility == Visibility.Visible;
+
+    internal string KeyNameFor(GameAction action) => KeyBindings.Describe(KeyBindings.Load(_settings)[action]);
+
+    /// <summary>自检用：把设置里的第一个分组展开。</summary>
+    internal void ExpandFirstSettingSection()
+    {
+        foreach (var wrapper in SettingsRows.Children.OfType<StackPanel>())
+        {
+            if (wrapper.Children.Count < 2 || wrapper.Children[1] is not StackPanel body) continue;
+            body.Visibility = Visibility.Visible;
+            break;
+        }
+    }
+
+    internal void ForceFinishForSmoke() => Finish(cleared: true);
+
+    public bool IsRunning => _running;
+
+    /// <summary>自检用：报告窗口图标是否加载成功（标题栏 / 任务栏读的是这个）。</summary>
+    public string IconProbe()
+    {
+        var icon = Icon as System.Windows.Media.Imaging.BitmapFrame;
+        return icon is null ? "none" : $"{icon.PixelWidth}x{icon.PixelHeight}";
+    }
+
+    /// <summary>自检用：报告场地和左右侧栏的横向位置，用来验证布局没被撑开。</summary>
+    public string LayoutProbe()
+    {
+        var board = Board.TranslatePoint(new Point(0, 0), this).X;
+        var hold = HoldPreview.TranslatePoint(new Point(0, 0), this).X;
+        var next = Next1.TranslatePoint(new Point(0, 0), this).X;
+        return $"board={board:0.0} hold={hold:0.0} next={next:0.0}";
+    }
+
+    /// <summary>自检用：把第一行（DAS）的滑条向右拨一格，验证 控件 → 设置 → 存档 的链路。</summary>
+    internal void ClickFirstSettingPlus()
+    {
+        foreach (var wrapper in SettingsRows.Children.OfType<StackPanel>())
+        {
+            if (wrapper.Children.Count < 2 || wrapper.Children[1] is not StackPanel body) continue;
+
+            foreach (var row in body.Children.OfType<Grid>())
+            {
+                if (row.Children.OfType<Slider>().FirstOrDefault() is not { } slider) continue;
+
+                slider.Value = Math.Min(slider.Maximum, slider.Value + slider.TickFrequency);
+                return;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 模式切换
+
+    private void OnStartFortyLines(object sender, RoutedEventArgs e) => StartGame(GameMode.FortyLines);
+
+    private void OnStartZen(object sender, RoutedEventArgs e) => StartGame(GameMode.Zen);
+
+    private void OnSettings(object sender, RoutedEventArgs e) => ShowSettings();
+
+    private void OnResultRetry(object sender, RoutedEventArgs e) => StartGame(_mode);
+
+    private void OnResultMenu(object sender, RoutedEventArgs e) => ShowMenu();
+
+    private void OnSettingsDone(object sender, RoutedEventArgs e) => ShowMenu();
+
+    public void StartGame(GameMode mode)
+    {
+        _mode = mode;
+
+        var config = new GameConfig
+        {
+            Mode = mode,
+            RequiredLines = mode == GameMode.FortyLines ? 40 : int.MaxValue,
+            GravityMsPerCell = mode == GameMode.FortyLines
+                ? _settings.FortyLinesGravityMs
+                : ZenGravity.MsAt(_settings.ZenGravityPreset),
+            LockDelayMs = _settings.LockDelayMs,
+            MaxLockResets = _settings.MaxLockResets,
+            DasMs = _settings.DasMs,
+            ArrMs = _settings.ArrMs,
+            Sdf = _settings.Sdf,
+            NextPreview = _settings.NextPreview,
+            ReadyMs = CountdownStepMs * 3,
+            AllowHold = true,
+            Clutch = true,
+            GravityPreset = mode == GameMode.Zen
+                ? ZenGravity.NameAt(_settings.ZenGravityPreset)
+                : "Fixed",
+        };
+
+        _engine = new GameEngine(config, Environment.TickCount & 0x7FFFFFFF);
+        Board.Engine = _engine;
+        Board.ResetEffects();
+        ApplyDisplaySettings();
+
+        _running = true;
+        _lastFrameMs = _clock.ElapsedMilliseconds;
+        _hudAtMs = 0;
+        _actionHideAtMs = 0;
+        _hintHideAtMs = 0;
+        _countdownShown = 0;
+        _escapeHeldAt = -1;
+        FocusOverlay.Visibility = Visibility.Collapsed;
+        UpdateCapsLockNotice();
+
+        if (MenuRoot.Visibility == Visibility.Visible) Anim.FadeOut(MenuRoot, 140);
+        if (SettingsRoot.Visibility == Visibility.Visible) Anim.FadeOut(SettingsRoot, 120);
+        Anim.ZoomIn(GameRoot, 0.97, 260);
+        Meteors.SetLevel(MeteorGameLevel);
+        ResultPanel.Visibility = Visibility.Collapsed;
+        Fx.Reset();
+
+        ResultDim.BeginAnimation(UIElement.OpacityProperty, null);
+        ResultDim.Opacity = 0;
+        LinesLabel.Text = mode == GameMode.FortyLines ? "LINES" : "TOTAL";
+        ActionPanel.Opacity = 0;
+        BigHint.Opacity = 0;
+        ActionText.Text = string.Empty;
+
+        UpdateHud();
+
+        // 侧栏错峰入场：HOLD 先冒头，NEXT 一条条跟上。
+        Anim.RiseIn(HoldPreview, 10, 320, 40);
+        for (var i = 0; i < NextPreviews.Length; i++)
+            Anim.RiseIn(NextPreviews[i], 10, 320, 70 + i * 45);
+
+        Board.InvalidateVisual();
+        Focus();
+    }
+
+    private void ShowMenu()
+    {
+        _running = false;
+        _engine = null;
+        Board.Engine = null;
+        Board.ResetEffects();
+        GameRoot.Visibility = Visibility.Collapsed;
+        SettingsRoot.Visibility = Visibility.Collapsed;
+        AboutRoot.Visibility = Visibility.Collapsed;
+        Anim.FadeIn(MenuRoot, 180);
+        Meteors.SetLevel(MeteorMenuLevel);
+        PlayMenuIntro();
+        UpdateBestText();
+        Board.InvalidateVisual();
+    }
+
+    // ---------------------------------------------------------------- 设置
+
+    private void ShowSettings()
+    {
+        _running = false;
+        if (MenuRoot.Visibility == Visibility.Visible) Anim.FadeOut(MenuRoot, 120);
+        if (GameRoot.Visibility == Visibility.Visible) Anim.FadeOut(GameRoot, 120);
+        Anim.ZoomIn(SettingsRoot, 0.985, 220);
+        Meteors.SetLevel(MeteorMenuLevel * 0.85);
+        BuildSettingsRows();
+    }
+
+    private void BuildSettingsRows()
+    {
+        SettingsRows.Children.Clear();
+        _settingRefreshers.Clear();
+
+        var handling = AddSection("HANDLING", "手感", "DAS / ARR / 软降 / 锁定延迟");
+
+        AddSlider(handling, "DAS", "横移延迟", 0, 300, 5,
+            () => _settings.DasMs, v => _settings.DasMs = v,
+            v => v == 0 ? "0 MS" : $"{v} MS");
+
+        AddSlider(handling, "ARR", "横移连发间隔", 0, 200, 5,
+            () => _settings.ArrMs, v => _settings.ArrMs = v,
+            v => v == 0 ? "INSTANT" : $"{v} MS");
+
+        AddSlider(handling, "SOFT DROP", "软降速度", 0, 60, 5,
+            () => _settings.Sdf, v => _settings.Sdf = v,
+            v => v == 0 ? "INFINITE" : $"{v}x");
+
+        AddSlider(handling, "LOCK DELAY", "落地锁定延迟", 0, 1000, 50,
+            () => _settings.LockDelayMs, v => _settings.LockDelayMs = v,
+            v => $"{v} MS");
+
+        AddSlider(handling, "LOCK RESETS", "落地重置上限", 0, 30, 1,
+            () => _settings.MaxLockResets, v => _settings.MaxLockResets = v,
+            v => $"{v}");
+
+        var display = AddSection("DISPLAY", "显示", "预览数量 / 幻影 / 网格");
+
+        AddSlider(display, "NEXT PREVIEW", "预览方块数", 1, 7, 1,
+            () => _settings.NextPreview, v => _settings.NextPreview = v,
+            v => $"{v}");
+
+        AddToggle(display, "GHOST PIECE", "幻影落点",
+            () => _settings.ShowGhost, v => _settings.ShowGhost = v);
+
+        AddToggle(display, "GRID", "网格线",
+            () => _settings.ShowGrid, v => _settings.ShowGrid = v);
+
+        AddToggle(display, "CELL LINES", "每格描边",
+            () => _settings.ShowCellLines, v => _settings.ShowCellLines = v);
+
+        var zen = AddSection("ZEN", "禅模式", "重力档位");
+
+        AddChoice(zen, "GRAVITY", "重力档位", ZenGravity.Names,
+            () => _settings.ZenGravityPreset, v => _settings.ZenGravityPreset = v);
+
+        var controls = AddSection("CONTROLS", "按键", "点击右侧按键可重新绑定");
+
+        foreach (var binding in KeyBindings.All) AddKeyRow(controls, binding);
+
+        var resetKeys = new Button
+        {
+            Content = "恢复默认键位 / RESET KEYS",
+            Style = (Style)FindResource("MenuButton"),
+            Height = 32,
+            FontSize = 11,
+            Padding = new Thickness(16, 6, 16, 6),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 10, 0, 0),
+            Cursor = Cursors.Hand,
+        };
+        resetKeys.Click += (_, _) =>
+        {
+            KeyBindings.ResetToDefaults(_settings);
+            PersistSettings();
+            ApplyKeyBindings();
+            RefreshSettingsRows();
+            UpdateMenuHints();
+        };
+        controls.Children.Add(resetKeys);
+    }
+
+    /// <summary>改完键位后重建设置行（同时保持各分组的展开状态）。</summary>
+    private void RefreshSettingsRows()
+    {
+        BuildSettingsRows();
+    }
+
+    private void Rebind(GameAction action, Key key)
+    {
+        _rebinding = null;
+
+        var effective = KeyBindings.Load(_settings);
+        var oldKey = effective[action];
+
+        // 一个键只能绑一个动作：撞上了就对调，别让玩家莫名其妙丢键。
+        foreach (var other in effective.Where(pair => pair.Key != action && pair.Value == key).ToList())
+            effective[other.Key] = oldKey;
+
+        effective[action] = key;
+
+        foreach (var (a, k) in effective) KeyBindings.Save(_settings, a, k);
+
+        PersistSettings();
+        ApplyKeyBindings();
+        RefreshSettingsRows();
+        UpdateMenuHints();
+    }
+
+    private void OnSettingsReset(object sender, RoutedEventArgs e)
+    {
+        _settings = new PlayerSettings();
+        PersistSettings();
+        ApplyKeyBindings();
+        foreach (var refresh in _settingRefreshers) refresh();
+        UpdateMenuHints();
+    }
+
+    private void PersistSettings()
+    {
+        AppStorage.Save("settings.json", _settings);
+        ApplyDisplaySettings();
+    }
+
+    /// <summary>建一个可折叠分组，返回放内容的容器（默认收起，点标题才展开）。</summary>
+    private StackPanel AddSection(string title, string chinese, string summary)
+    {
+        var wrapper = new StackPanel
+        {
+            Margin = new Thickness(0, SettingsRows.Children.Count == 0 ? 0 : 6, 0, 0),
+        };
+
+        var header = new Border
+        {
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            Padding = new Thickness(0, 8, 0, 8),
+        };
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        // 方块风格的 +/− 指示器
+        var indicator = new Grid
+        {
+            Width = 12,
+            Height = 12,
+            Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        indicator.Children.Add(new Border { Height = 1.5, Background = (Brush)FindResource("AccentBrush") });
+        var vertical = new Border
+        {
+            Width = 1.5,
+            Background = (Brush)FindResource("AccentBrush"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        indicator.Children.Add(vertical);
+        Grid.SetColumn(indicator, 0);
+
+        var titleLine = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        titleLine.Children.Add(new TextBlock
+        {
+            Text = title,
+            Style = (Style)FindResource("SectionTitle"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        titleLine.Children.Add(new TextBlock
+        {
+            Text = chinese,
+            FontFamily = AppFonts.Cjk,
+            FontSize = 11,
+            Margin = new Thickness(8, 0, 0, 0),
+            Foreground = (Brush)FindResource("DimBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        Grid.SetColumn(titleLine, 1);
+
+        var summaryText = new TextBlock
+        {
+            Text = summary,
+            FontSize = 10,
+            FontFamily = AppFonts.Cjk,
+            Foreground = (Brush)FindResource("DimBrush"),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(summaryText, 2);
+
+        grid.Children.Add(indicator);
+        grid.Children.Add(titleLine);
+        grid.Children.Add(summaryText);
+        header.Child = grid;
+
+        var body = new StackPanel { Margin = new Thickness(0, 4, 0, 6) };
+
+        var expanded = _expandedSections.Contains(title);
+        body.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        vertical.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        summaryText.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+
+        header.MouseLeftButtonUp += (_, _) =>
+        {
+            var opening = body.Visibility != Visibility.Visible;
+            body.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
+            vertical.Visibility = opening ? Visibility.Collapsed : Visibility.Visible;
+            summaryText.Visibility = opening ? Visibility.Collapsed : Visibility.Visible;
+
+            if (opening)
+            {
+                _expandedSections.Add(title);
+                Anim.RiseIn(body, 8, 200);
+            }
+            else
+            {
+                _expandedSections.Remove(title);
+            }
+        };
+
+        wrapper.Children.Add(header);
+        wrapper.Children.Add(body);
+        SettingsRows.Children.Add(wrapper);
+        Anim.RiseIn(wrapper, 8, 200, Math.Min(SettingsRows.Children.Count, 6) * 40);
+
+        return body;
+    }
+
+    private Grid NewSettingRow(Panel parent)
+    {
+        var row = new Grid { Margin = new Thickness(0, 0, 0, 3), Height = 42 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
+
+        parent.Children.Add(row);
+        return row;
+    }
+
+    private void AddRowLabel(Grid row, string title, string chinese)
+    {
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        stack.Children.Add(new TextBlock
+        {
+            Text = title,
+            Style = (Style)FindResource("SettingName"),
+        });
+        stack.Children.Add(new TextBlock
+        {
+            Text = chinese,
+            Style = (Style)FindResource("SettingSubName"),
+            FontFamily = AppFonts.Cjk,
+        });
+
+        Grid.SetColumn(stack, 0);
+        row.Children.Add(stack);
+    }
+
+    /// <summary>滑条型设置项：拖动即生效，右侧显示当前值。</summary>
+    private void AddSlider(Panel parent, string title, string chinese, int min, int max, int step,
+        Func<int> get, Action<int> set, Func<int, string> format)
+    {
+        var row = NewSettingRow(parent);
+        AddRowLabel(row, title, chinese);
+
+        var slider = new Slider
+        {
+            Style = (Style)FindResource("SettingSlider"),
+            Minimum = min,
+            Maximum = max,
+            TickFrequency = step,
+            SmallChange = step,
+            LargeChange = step,
+            IsSnapToTickEnabled = true,
+            Width = 210,
+            Margin = new Thickness(0, 0, 16, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Value = Math.Clamp(get(), min, max),
+        };
+        Grid.SetColumn(slider, 1);
+
+        var value = new TextBlock
+        {
+            Text = format(get()),
+            Style = (Style)FindResource("SettingValue"),
+        };
+        Grid.SetColumn(value, 2);
+
+        slider.ValueChanged += (_, e) =>
+        {
+            if (_settingsSync) return;
+
+            var rounded = (int)Math.Round(e.NewValue);
+            set(rounded);
+            value.Text = format(rounded);
+            PersistSettings();
+        };
+
+        _settingRefreshers.Add(() =>
+        {
+            _settingsSync = true;
+            slider.Value = Math.Clamp(get(), min, max);
+            _settingsSync = false;
+            value.Text = format(get());
+        });
+
+        row.Children.Add(slider);
+        row.Children.Add(value);
+    }
+
+    /// <summary>开关型设置项。</summary>
+    private void AddToggle(Panel parent, string title, string chinese, Func<bool> get, Action<bool> set)
+    {
+        var row = NewSettingRow(parent);
+        AddRowLabel(row, title, chinese);
+
+        var toggle = new ToggleButton
+        {
+            Style = (Style)FindResource("SettingToggle"),
+            IsChecked = get(),
+            Margin = new Thickness(0, 0, 16, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        Grid.SetColumn(toggle, 1);
+
+        var value = new TextBlock
+        {
+            Text = get() ? "ON" : "OFF",
+            Style = (Style)FindResource("SettingValue"),
+        };
+        Grid.SetColumn(value, 2);
+
+        void Sync()
+        {
+            if (_settingsSync) return;
+
+            var on = toggle.IsChecked == true;
+            set(on);
+            value.Text = on ? "ON" : "OFF";
+            PersistSettings();
+        }
+
+        toggle.Checked += (_, _) => Sync();
+        toggle.Unchecked += (_, _) => Sync();
+
+        _settingRefreshers.Add(() =>
+        {
+            _settingsSync = true;
+            toggle.IsChecked = get();
+            _settingsSync = false;
+            value.Text = get() ? "ON" : "OFF";
+        });
+
+        row.Children.Add(toggle);
+        row.Children.Add(value);
+    }
+
+    /// <summary>分段选择型设置项（禅模式重力档位）。</summary>
+    private void AddChoice(Panel parent, string title, string chinese, string[] options,
+        Func<int> get, Action<int> set)
+    {
+        var row = NewSettingRow(parent);
+        AddRowLabel(row, title, chinese);
+
+        var group = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        Grid.SetColumn(group, 1);
+        Grid.SetColumnSpan(group, 2);
+
+        var buttons = new List<RadioButton>();
+        for (var i = 0; i < options.Length; i++)
+        {
+            var index = i;
+            var button = new RadioButton
+            {
+                Content = options[i],
+                Style = (Style)FindResource("SegmentOption"),
+                GroupName = "zen-gravity",
+                IsChecked = get() == index,
+            };
+
+            button.Checked += (_, _) =>
+            {
+                if (_settingsSync) return;
+
+                set(index);
+                PersistSettings();
+            };
+
+            buttons.Add(button);
+            group.Children.Add(button);
+        }
+
+        _settingRefreshers.Add(() =>
+        {
+            _settingsSync = true;
+            for (var i = 0; i < buttons.Count; i++) buttons[i].IsChecked = get() == i;
+            _settingsSync = false;
+        });
+
+        row.Children.Add(group);
+    }
+
+    /// <summary>键位行：右侧按钮点一下进入"按任意键"状态。</summary>
+    private void AddKeyRow(Panel parent, KeyBindings.Binding binding)
+    {
+        var row = NewSettingRow(parent);
+        AddRowLabel(row, binding.Title, binding.Chinese);
+
+        var waiting = _rebinding == binding.Target;
+        var current = KeyBindings.Load(_settings)[binding.Target];
+
+        var button = new Button
+        {
+            Content = waiting ? "按任意键..." : KeyBindings.Describe(current),
+            Style = (Style)FindResource("KeyButton"),
+            Margin = new Thickness(0, 0, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            IsEnabled = !waiting,
+        };
+        Grid.SetColumn(button, 1);
+        Grid.SetColumnSpan(button, 2);
+
+        button.Click += (_, _) =>
+        {
+            _rebinding = binding.Target;
+            RefreshSettingsRows();
+            Focus();
+        };
+
+        row.Children.Add(button);
+    }
+
+    private void ApplyDisplaySettings()
+    {
+        Board.ShowGhost = _settings.ShowGhost;
+        Board.ShowGrid = _settings.ShowGrid;
+        BlockVisuals.CellLines = _settings.ShowCellLines;
+        Board.InvalidateVisual();
+    }
+
+    /// <summary>默认键位的提示只在没改过键位时显示。</summary>
+    private void UpdateMenuHints()
+    {
+        MenuHints.Visibility = KeyBindings.IsCustomized(_settings) ? Visibility.Collapsed : Visibility.Visible;
+        MenuHintText.Text = "WASD移动，↑↓←→旋转，shift更换并储存方块，Esc退出";
+    }
+
+    // ---------------------------------------------------------------- 关于
+
+    /// <summary>鼠标移到标题上时立刻告诉玩家"这个能点"：变色 + 下划线 + 副标题换词。</summary>
+    private void OnTitleEnter(object sender, MouseEventArgs e)
+    {
+        Anim.Tint(MenuTitle, ((SolidColorBrush)FindResource("AccentBrush")).Color);
+        Anim.FadeTo(MenuTitleUnderline, 1);
+        MenuSubtitle.Text = "点击查看关于 / ABOUT";
+    }
+
+    private void ResetTitleHover()
+    {
+        MenuTitle.Foreground = (Brush)FindResource("TextBrush");
+        MenuTitleUnderline.Opacity = 0;
+        MenuSubtitle.Text = "OFFLINE TETRIS";
+    }
+
+    private void OnTitleLeave(object sender, MouseEventArgs e)
+    {
+        Anim.Tint(MenuTitle, ((SolidColorBrush)FindResource("TextBrush")).Color);
+        Anim.FadeTo(MenuTitleUnderline, 0);
+        MenuSubtitle.Text = "OFFLINE TETRIS";
+    }
+
+    private void OnTitleClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        ShowAbout();
+    }
+
+    private void ShowAbout()
+    {
+        _running = false;
+        if (MenuRoot.Visibility == Visibility.Visible) Anim.FadeOut(MenuRoot, 120);
+        if (SettingsRoot.Visibility == Visibility.Visible) Anim.FadeOut(SettingsRoot, 120);
+
+        var version = typeof(MainWindow).Assembly.GetName().Version;
+        AboutVersion.Text = $"版本 VERSION {version?.ToString(3) ?? "0.2.0"}";
+
+        Anim.ZoomIn(AboutRoot, 0.985, 220);
+        Meteors.SetLevel(MeteorMenuLevel * 0.85);
+    }
+
+    private void OnAboutClose(object sender, RoutedEventArgs e) => ShowMenu();
+
+    private void OnGithubClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        try
+        {
+            Process.Start(new ProcessStartInfo(GitHubUrl) { UseShellExecute = true });
+        }
+        catch
+        {
+            // 没有默认浏览器就算了，不影响游戏。
+        }
+    }
+
+    private void UpdateBestText()
+    {
+        BestText.Text = _records.BestFortyLinesSeconds is { } best
+            ? $"BEST  {GameText.FormatTime(best)}"
+            : "BEST  --";
+    }
+
+    // ---------------------------------------------------------------- 主循环
+
+    private void OnRendering(object? sender, EventArgs e)
+    {
+        var now = _clock.ElapsedMilliseconds;
+
+        if (_engine is not null)
+        {
+            var delta = now - _lastFrameMs;
+            _lastFrameMs = now;
+
+            if (delta < 0) delta = 0;
+            if (delta > 50) delta = 50; // 卡顿后不要一次性追帧，避免时间跳跃
+
+            if (_running)
+            {
+                for (var i = 0; i < delta; i++) _engine.Update(1);
+
+                foreach (var ev in _engine.DrainEvents()) HandleEvent(ev, now);
+                TrackMovementSound();
+
+                if (now - _hudAtMs >= 50)
+                {
+                    _hudAtMs = now;
+                    UpdateHud();
+                }
+            }
+
+            UpdateCountdown(now);
+            UpdateEscapeHold(now);
+
+            // 结束后仍然要推进特效，否则消行白光会永远停在场上。
+            Board.Tick(now);
+            Fx.Tick(now);
+        }
+
+        Meteors.Tick(now);
+        UpdateOverlayAnimations(now);
+    }
+
+    /// <summary>按住 ESC 满 1 秒回菜单。</summary>
+    private void UpdateEscapeHold(long now)
+    {
+        if (_escapeHeldAt < 0) return;
+
+        if (now - _escapeHeldAt >= 1000)
+        {
+            _escapeHeldAt = -1;
+            ShowMenu();
+        }
+    }
+
+    /// <summary>开局倒数：3、2、1 各占 700ms，显示 GO 的同时引擎正好开始。</summary>
+    private void UpdateCountdown(long now)
+    {
+        if (_engine is null || _engine.State != PlayState.Ready) return;
+
+        var step = (int)Math.Ceiling(_engine.ReadyRemainingMs / (double)CountdownStepMs);
+        step = Math.Clamp(step, 1, 3);
+        if (step == _countdownShown) return;
+
+        _countdownShown = step;
+        ShowHint(step.ToString(), now, CountdownStepMs + 60);
+        SoundPool.Play("countdown");
+    }
+
+    /// <summary>动作文字与提示文字的缩放/淡出，全部按时间手算，保证与帧率无关。</summary>
+    private void UpdateOverlayAnimations(long now)
+    {
+        if (_actionHideAtMs == 0 || now >= _actionHideAtMs)
+        {
+            ActionPanel.Opacity = 0;
+        }
+        else
+        {
+            ActionPanel.Opacity = Math.Min(1, (_actionHideAtMs - now) / 220.0);
+
+            var age = now - _actionShownAtMs;
+            var t = Anim.EaseOutBack(age / 220.0);
+            var scale = (0.82 + 0.18 * t) * _actionEmphasis;
+            _actionScale.ScaleX = _actionScale.ScaleY = scale;
+
+            // 下划线从中间扫出。
+            ActionBarScale.ScaleX = Anim.EaseOutCubic(age / 200.0);
+
+            var glowAge = Math.Clamp(age / 420.0, 0, 1);
+            _actionGlow.BlurRadius = 2 + 18 * (1 - glowAge);
+        }
+
+        if (_hintHideAtMs == 0 || now >= _hintHideAtMs)
+        {
+            BigHint.Opacity = 0;
+        }
+        else
+        {
+            BigHint.Opacity = Math.Min(1, (_hintHideAtMs - now) / 250.0);
+            var t = Anim.EaseOutBack((now - _hintShownAtMs) / 240.0);
+            _hintScale.ScaleX = _hintScale.ScaleY = 0.72 + 0.28 * t;
+        }
+    }
+
+    private void HandleEvent(GameEvent ev, long now)
+    {
+        switch (ev.Kind)
+        {
+            case GameEventKind.Started:
+                // GO 出现的同一瞬间正式开局（引擎已进入 Playing）。
+                _countdownShown = 0;
+                ShowHint("GO", now, 480);
+                SoundPool.Play("go");
+                break;
+
+            case GameEventKind.Lock:
+                if (ev.Lock is not { } result) break;
+
+                CascadeNextPreviews();
+
+                if (result.Lines > 0)
+                {
+                    Board.FlashRows(result.ClearedRows, result.Lines >= 4 ? 240 : 190);
+                    // 四消与特殊消行（Spin）都用 clear_tetris。
+                    SoundPool.Play(result.Spin != SpinKind.None || result.Lines >= 4
+                        ? "clear_tetris"
+                        : "clear_line");
+
+                    if (result.B2b > 1) SoundPool.Play("clear_btb");
+
+                    PlayClearEffects(result);
+                    // 普通消行只提亮一档；四消和特殊消行（Spin）直接拉满。
+                    Meteors.Pulse(result.Lines >= 4 || result.Spin != SpinKind.None ? 1.0 : 0.42);
+
+                    ShowActionText(result, now, 900);
+                    Anim.Pop(ScoreText, 0.16, 180);
+                    Anim.Pop(LinesText, 0.18, 180);
+                }
+                else if (result.Spin != SpinKind.None)
+                {
+                    // 没消行的 Spin 也要有反馈：音效 + 侧边文字。
+                    SoundPool.Play("spin");
+                    ShowActionText(result, now, 700);
+                }
+
+                break;
+
+            case GameEventKind.Ready:
+                _countdownShown = 0;
+                break;
+
+            case GameEventKind.TopOut:
+                ShowHint(ev.Value > 0 ? "CLUTCH" : "RESET", now, 700);
+                break;
+
+            case GameEventKind.Finished:
+                Finish(cleared: true);
+                break;
+
+            case GameEventKind.GameOver:
+                SoundPool.Play("lose");
+                Finish(cleared: false);
+                break;
+        }
+    }
+
+    /// <summary>每次出块时 NEXT 队列轻微级联弹跳，错开 28ms。</summary>
+    private void CascadeNextPreviews()
+    {
+        var previews = new FrameworkElement[] { Next1, Next2, Next3, Next4, Next5 };
+        for (var i = 0; i < previews.Length; i++)
+            Anim.Pop(previews[i], 0.10, 170, i * 28);
+    }
+
+    /// <summary>把结算写成侧边栏的动作文字：全清金色、Spin 用方块自己的颜色、四消用强调色。</summary>
+    private void ShowActionText(LockResult result, long now, long holdMs)
+    {
+        var text = GameText.Describe(result);
+        if (text.Length == 0) return;
+
+        ActionText.Text = text;
+        ActionText.Foreground = result.AllClear
+            ? (Brush)FindResource("GoldBrush")
+            : result.Spin != SpinKind.None
+                ? new SolidColorBrush(BlockVisuals.ColorOf(result.Piece))
+                : result.Lines >= 4
+                    ? (Brush)FindResource("AccentBrush")
+                    : (Brush)FindResource("TextBrush");
+
+        _actionEmphasis = result.AllClear ? 1.35 : result.Lines >= 4 ? 1.28 : 1.0;
+        ActionPanel.Opacity = 1;
+        _actionShownAtMs = now;
+        _actionHideAtMs = now + holdMs;
+    }
+
+    /// <summary>四消 / T-Spin / 全清 各自触发不同的粒子与边框脉冲。</summary>
+    private void PlayClearEffects(LockResult result)
+    {
+        var rows = result.ClearedRows
+            .Select(row => row - Core.Board.VisibleTopRow)
+            .Where(row => row >= 0 && row < Core.Board.VisibleRows)
+            .ToArray();
+
+        var accent = ((SolidColorBrush)FindResource("AccentBrush")).Color;
+        var gold = ((SolidColorBrush)FindResource("GoldBrush")).Color;
+
+        if (result.AllClear)
+        {
+            Fx.Burst(FxKind.AllClear, rows, gold);
+            Board.Pulse(gold, 620);
+        }
+        else if (result.Lines >= 4)
+        {
+            Fx.Burst(FxKind.Quad, rows, accent);
+            Board.Pulse(accent, 420);
+        }
+
+        if (result.Spin != SpinKind.None) Fx.Burst(FxKind.Spin, rows, BlockVisuals.ColorOf(result.Piece));
+        if (result.B2b > 1) Fx.Burst(FxKind.BigB2b, rows, accent);
+        if (result.Combo >= 5) Fx.Burst(FxKind.Combo, rows, accent);
+    }
+
+    /// <summary>自检用：临时打开"每格描边"，截图对比用。</summary>
+    public void SmokeCellLines(bool on)
+    {
+        _settings.ShowCellLines = on;
+        ApplyDisplaySettings();
+    }
+
+    /// <summary>自检用：读取某个音效的播放次数。</summary>
+    public int SoundPlayCount(string name) => SoundPool.PlayCount(name);
+
+    public int LoadedSounds => SoundPool.LoadedCount;
+
+    public int ReadyVoices => SoundPool.ReadyVoices;
+
+    /// <summary>自检用：凭空放一次四消特效，便于截图确认粒子层工作正常。</summary>
+    public void SmokeEffects()
+    {
+        UpdateLayout();   // 布局完成，粒子层才有尺寸
+        Board.FlashRows(new[] { 24, 25, 26, 27 });
+
+        var now = _clock.ElapsedMilliseconds;
+        ActionText.Text = "TETRIS";
+        ActionText.Foreground = (Brush)FindResource("AccentBrush");
+        ActionPanel.Opacity = 1;
+        _actionShownAtMs = now;
+        _actionHideAtMs = now + 8000;
+        _actionEmphasis = 1.28;
+
+        var accent = ((SolidColorBrush)FindResource("AccentBrush")).Color;
+        Fx.Burst(FxKind.Quad, new[] { 4, 5, 6, 7 }, accent);
+        Board.Pulse(accent, 500);
+    }
+
+    /// <summary>Zen 撤销 / 重做。抽出来是为了自检也能走同一条路径。</summary>
+    public void TryHistoryJump(bool undo)
+    {
+        if (_engine is null) return;
+        var changed = undo ? _engine.Undo() : _engine.Redo();
+        if (changed) ApplyHistoryJump(undo ? "UNDO" : "REDO", _clock.ElapsedMilliseconds);
+    }
+
+    /// <summary>
+    /// 长按移动时引擎自己按 ARR 逐格推进，键盘事件只来一次，
+    /// 所以这里按"方块横坐标变化"逐格补音效。
+    /// </summary>
+    private void TrackMovementSound()
+    {
+        if (_engine is null) return;
+
+        var piece = _engine.CurrentPiece;
+        var placed = _engine.PiecesPlaced;
+
+        if (piece is { } current
+            && placed == _soundPiecesSeen
+            && current.Kind == _soundPieceKind
+            && current.Rotation == _soundRotation
+            && current.X != _soundPieceX)
+        {
+            SoundPool.Play("move");
+        }
+
+        _soundPiecesSeen = placed;
+        _soundPieceKind = piece?.Kind;
+        _soundRotation = piece?.Rotation ?? Rotation.Zero;
+        _soundPieceX = piece?.X ?? 0;
+    }
+
+    private void ApplyHistoryJump(string label, long now)
+    {
+        Fx.Reset();
+        Board.ResetEffects();
+        UpdateHud();
+        Board.InvalidateVisual();
+
+        // 提示走侧边栏，避免挡住场地。
+        ActionText.Text = label;
+        ActionText.Foreground = (Brush)FindResource("DimBrush");
+        ActionPanel.Opacity = 1;
+        _actionShownAtMs = now;
+        _actionHideAtMs = now + 520;
+        _actionEmphasis = 1.0;
+
+        SoundPool.Play("rotate");
+    }
+
+    private void ShowHint(string text, long now, long durationMs)
+    {
+        BigHint.Text = text;
+        BigHint.Opacity = 1;
+        _hintShownAtMs = now;
+        _hintHideAtMs = now + durationMs;
+    }
+
+    private void Finish(bool cleared)
+    {
+        if (_engine is null) return;
+        _running = false;
+
+        // 立刻收掉动作文字并补一次 HUD，避免留下 39/40 这种旧数值。
+        _actionHideAtMs = 0;
+        ActionPanel.Opacity = 0;
+        UpdateHud();
+
+        var engine = _engine;
+        var newRecord = false;
+
+        if (cleared && _mode == GameMode.FortyLines)
+        {
+            newRecord = _records.BestFortyLinesSeconds is null
+                        || engine.Seconds < _records.BestFortyLinesSeconds.Value;
+
+            if (newRecord)
+            {
+                _records.BestFortyLinesSeconds = engine.Seconds;
+                _records.BestFortyLinesPieces = engine.PiecesPlaced;
+                AppStorage.Save("records.json", _records);
+            }
+
+            UpdateBestText();
+        }
+
+        ResultPanel.Visibility = Visibility.Collapsed;
+        ResultTitle.Text = cleared ? "40 LINES CLEARED" : "GAME OVER";
+
+        if (cleared)
+        {
+            var best = _records.BestFortyLinesSeconds ?? engine.Seconds;
+            ResultDetail.Text =
+                $"{GameText.FormatTime(engine.Seconds)}      " +
+                $"{engine.PiecesPlaced} PIECES      " +
+                $"{engine.Pps:0.00} PPS      " +
+                (newRecord ? "NEW RECORD" : $"BEST {GameText.FormatTime(best)}");
+            SoundPool.Play("win");
+        }
+        else
+        {
+            ResultDetail.Text = $"{engine.Lines} LINES      {engine.Score} POINTS";
+        }
+
+        // 让消行闪光先播完，再把结算面板浮上来；同时把场地压暗一点。
+        ResultDim.BeginAnimation(
+            UIElement.OpacityProperty,
+            new DoubleAnimation(0, 0.45, TimeSpan.FromMilliseconds(300))
+            {
+                BeginTime = TimeSpan.FromMilliseconds(200),
+            });
+
+        ResultPanel.Visibility = Visibility.Visible;
+        ResultPanel.Opacity = 1;
+        ResultPanel.RenderTransform = Transform.Identity;
+        Anim.RiseIn(ResultTitle, 18, 300, 300);
+        Anim.RiseIn(ResultDetail, 12, 300, 390);
+        Anim.RiseIn(ResultHint, 8, 300, 470);
+        Board.InvalidateVisual();
+    }
+
+    // ---------------------------------------------------------------- HUD
+
+    private void UpdateHud()
+    {
+        if (_engine is null) return;
+
+        var score = _engine.Score.ToString();
+        if (ScoreText.Text != score)
+        {
+            ScoreText.Text = score;
+            Anim.Pop(ScoreText, 0.09, 130);
+        }
+
+        var lines = _mode == GameMode.FortyLines
+            ? $"{_engine.Lines}/{_engine.Config.RequiredLines}"
+            : _engine.Lines.ToString();
+        if (LinesText.Text != lines)
+        {
+            LinesText.Text = lines;
+            Anim.Pop(LinesText, 0.13, 170);
+        }
+
+        TimeText.Text = GameText.FormatTime(_engine.Seconds);
+        PpsText.Text = _engine.Pps.ToString("0.00");
+        PiecesText.Text = _engine.PiecesPlaced.ToString();
+        if (HoldPreview.Kind != _engine.HoldPiece)
+        {
+            HoldPreview.Kind = _engine.HoldPiece;
+            Anim.Pop(HoldPreview, 0.12, 180);
+        }
+
+        var next = _engine.NextQueue;
+        for (var i = 0; i < NextPreviews.Length; i++)
+            NextPreviews[i].Kind = i < next.Count ? next[i] : null;
+    }
+
+    // ---------------------------------------------------------------- 输入
+
+    /// <summary>把设置里的键位表翻成"物理键 → 动作"的查表。</summary>
+    private void ApplyKeyBindings()
+    {
+        _keyByCode.Clear();
+        foreach (var (action, key) in KeyBindings.Load(_settings)) _keyByCode[key] = action;
+    }
+
+    private GameAction? ActionForKey(Key key) => _keyByCode.TryGetValue(key, out var action) ? action : null;
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        // 设置界面里正在等待改键：下一个按下的键就是新键位。
+        if (_rebinding is { } rebinding)
+        {
+            e.Handled = true;
+            if (e.IsRepeat) return;
+
+            if (e.Key == Key.Escape)
+            {
+                _rebinding = null;
+                RefreshSettingsRows();
+                return;
+            }
+
+            Rebind(rebinding, e.Key);
+            return;
+        }
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+
+            // 关于界面按一下 ESC 就回菜单。
+            if (AboutRoot.Visibility == Visibility.Visible)
+            {
+                ShowMenu();
+                return;
+            }
+
+            // 长按 1 秒才退出，避免误触。
+            if (!e.IsRepeat && _escapeHeldAt < 0 && _engine is not null)
+            {
+                _escapeHeldAt = _clock.ElapsedMilliseconds;
+                ShowHint("HOLD ESC", _clock.ElapsedMilliseconds, 1000);
+            }
+
+            return;
+        }
+
+        // 设置界面只用鼠标操作。
+        if (SettingsRoot.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        // Zen 撤销 / 重做（Ctrl+Z / Ctrl+Y）。
+        if (_running && _engine is not null && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            if (e.Key is Key.Z or Key.Y && !e.IsRepeat)
+            {
+                e.Handled = true;
+                TryHistoryJump(e.Key == Key.Z);
+                return;
+            }
+        }
+
+        if (e.Key == Key.R && _engine is not null)
+        {
+            // 结束后按 R 就是"再来一局"。
+            StartGame(_mode);
+            e.Handled = true;
+            return;
+        }
+
+        if (!_running)
+        {
+            if (e.Key == Key.O)
+            {
+                ShowSettings();
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        UpdateCapsLockNotice();
+
+        var action = ActionForKey(e.Key);
+        if (action is null) return;
+
+        e.Handled = true;
+        if (e.IsRepeat) return; // DAS/ARR 由引擎自己算，忽略系统重复
+        if (_engine is null) return;
+
+        _engine.Press(action.Value);
+        PlayActionSound(action.Value);
+    }
+
+    private void OnPreviewKeyUp(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            _escapeHeldAt = -1;
+            e.Handled = true;
+            if (_engine is not null && _hintHideAtMs > _clock.ElapsedMilliseconds) _hintHideAtMs = 0;
+            return;
+        }
+
+        UpdateCapsLockNotice();
+
+        var action = ActionForKey(e.Key);
+        if (action is null) return;
+
+        e.Handled = true;
+        _engine?.Release(action.Value);
+    }
+
+    private void OnDeactivated(object? sender, EventArgs e)
+    {
+        // 失焦时松开所有持续按键，避免回来时方块自己往墙上跑。
+        if (_engine is null) return;
+
+        _engine.Release(GameAction.MoveLeft);
+        _engine.Release(GameAction.MoveRight);
+        _engine.Release(GameAction.SoftDrop);
+
+        if (_running) FocusOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void OnActivated(object? sender, EventArgs e)
+    {
+        FocusOverlay.Visibility = Visibility.Collapsed;
+        UpdateCapsLockNotice();
+    }
+
+    /// <summary>没开大写锁定的时候提醒一下（只在对局中显示）。</summary>
+    private void UpdateCapsLockNotice()
+    {
+        var capsOn = Keyboard.IsKeyToggled(Key.CapsLock);
+        NoticeText.Text = "大写锁定未开启 CAPS LOCK OFF";
+
+        if (!_running || capsOn)
+        {
+            NoticeText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (NoticeText.Visibility != Visibility.Visible)
+        {
+            NoticeText.Visibility = Visibility.Visible;
+            Anim.FadeIn(NoticeText, 200);
+        }
+    }
+
+    private static void PlayActionSound(GameAction action)
+    {
+        switch (action)
+        {
+            // 左右移动的音效不在这里播：长按时的 DAS/ARR 自动移动由帧循环逐格补，
+            // 否则按住方向键只会响一声。
+            case GameAction.MoveLeft:
+            case GameAction.MoveRight:
+                break;
+            case GameAction.RotateCW:
+            case GameAction.RotateCCW:
+            case GameAction.Rotate180:
+                SoundPool.Play("rotate");
+                break;
+            case GameAction.HardDrop:
+                SoundPool.Play("hdrop");
+                break;
+            case GameAction.SoftDrop:
+                SoundPool.Play("soft");
+                break;
+            case GameAction.Hold:
+                SoundPool.Play("hold");
+                break;
+        }
+    }
+
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        CompositionTarget.Rendering -= OnRendering;
+    }
+}

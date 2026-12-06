@@ -1,0 +1,425 @@
+<Window x:Class="Altetr.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:Altetr.App.Views"
+        xmlns:local="clr-namespace:Altetr.App"
+        Title="ALTETR"
+        Icon="app.ico"
+        Width="860" Height="790"
+        MinWidth="700" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgBrush}"
+        FontFamily="{x:Static local:AppFonts.Ui}"
+        TextOptions.TextFormattingMode="Ideal"
+        TextOptions.TextRenderingMode="Grayscale"
+        UseLayoutRounding="True"
+        Focusable="True"
+        PreviewKeyDown="OnPreviewKeyDown"
+        PreviewKeyUp="OnPreviewKeyUp"
+        Deactivated="OnDeactivated"
+        Activated="OnActivated"
+        Closing="OnClosing">
+
+    <Grid Background="{StaticResource BgBrush}">
+        <!-- 背景流星雨：垫在所有界面底下（菜单亮、局内暗） -->
+        <views:MeteorLayer x:Name="Meteors" />
+        <!-- 游戏界面：棋盘固定尺寸，整体居中 -->
+        <Grid x:Name="GameRoot"
+              Margin="24,20,24,20"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="138" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="138" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左：顶部 HOLD，底部统计 -->
+            <Grid Grid.Column="0" Margin="0,0,18,0">
+                <StackPanel VerticalAlignment="Top">
+                    <TextBlock Text="HOLD" Style="{StaticResource LabelText}" />
+                    <views:PiecePreviewView x:Name="HoldPreview" Height="64" Margin="0,8,0,0" />
+                </StackPanel>
+
+                <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Right">
+                    <TextBlock Text="SCORE" Style="{StaticResource LabelText}" TextAlignment="Right" />
+                    <TextBlock x:Name="ScoreText" Text="0" Style="{StaticResource ValueText}" TextAlignment="Right" />
+
+                    <TextBlock x:Name="LinesLabel" Text="LINES" Style="{StaticResource LabelText}" Margin="0,14,0,0" TextAlignment="Right" />
+                    <TextBlock x:Name="LinesText" Text="0/40" Style="{StaticResource ValueText}" TextAlignment="Right" />
+
+                    <TextBlock Text="TIME" Style="{StaticResource LabelText}" Margin="0,14,0,0" TextAlignment="Right" />
+                    <TextBlock x:Name="TimeText"
+                               Text="0:00.000"
+                               Margin="0,2,0,0"
+                               FontFamily="{x:Static local:AppFonts.Ui}"
+                               FontSize="23"
+                               Foreground="{StaticResource TextBrush}"
+                               TextAlignment="Right"
+                               Typography.NumeralAlignment="Tabular" />
+                </StackPanel>
+
+                <!-- 消行动作文字：放左侧空白处，不挡场地 -->
+                <StackPanel x:Name="ActionPanel"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Stretch"
+                            Margin="0,0,10,0"
+                            Opacity="0"
+                            IsHitTestVisible="False">
+                    <TextBlock x:Name="ActionText"
+                               FontSize="15"
+                               FontWeight="Bold"
+                               TextWrapping="Wrap"
+                               Foreground="{StaticResource TextBrush}" />
+                    <Border x:Name="ActionBar"
+                            Height="2"
+                            Width="96"
+                            HorizontalAlignment="Left"
+                            Margin="0,6,0,0"
+                            Background="{StaticResource AccentBrush}"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="ActionBarScale" ScaleX="0" ScaleY="1" />
+                        </Border.RenderTransform>
+                    </Border>
+                </StackPanel>
+            </Grid>
+
+            <!-- 中：场地 -->
+            <Grid Grid.Column="1">
+                <views:BoardView x:Name="Board"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center" />
+
+                <views:FxLayer x:Name="Fx"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Width="{Binding ActualWidth, ElementName=Board}"
+                               Height="{Binding ActualHeight, ElementName=Board}" />
+
+                <Border x:Name="ResultDim"
+                        Background="#000000"
+                        Opacity="0"
+                        IsHitTestVisible="False" />
+
+                <!-- 用 Viewbox 兜一层：提示文字再长也只会在场地宽度内缩放，
+                     不会把中间的 Auto 列撑宽、把左右侧栏挤出去 -->
+                <Viewbox x:Name="BigHintBox"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         StretchDirection="DownOnly"
+                         MaxWidth="{Binding ActualWidth, ElementName=Board}"
+                         IsHitTestVisible="False">
+                    <TextBlock x:Name="BigHint"
+                               Margin="12,0"
+                               FontFamily="{x:Static local:AppFonts.Display}"
+                               FontSize="54"
+                               Foreground="{StaticResource TextBrush}"
+                               Opacity="0" />
+                </Viewbox>
+
+                <Border x:Name="FocusOverlay"
+                        Background="#D911111b"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock Text="OUT OF FOCUS"
+                                   HorizontalAlignment="Center"
+                                   FontFamily="{x:Static local:AppFonts.Display}"
+                                   FontSize="22"
+                                   Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="点击窗口回到游戏"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,8,0,0"
+                                   FontFamily="{x:Static local:AppFonts.Cjk}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource DimBrush}" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock x:Name="NoticeText"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Bottom"
+                           Margin="0,0,0,-24"
+                           FontFamily="{x:Static local:AppFonts.Cjk}"
+                           FontSize="10"
+                           Foreground="{StaticResource DimBrush}"
+                           Visibility="Collapsed" />
+
+                <StackPanel x:Name="ResultPanel"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            MaxWidth="{Binding ActualWidth, ElementName=Board}"
+                            Visibility="Collapsed">
+                    <TextBlock x:Name="ResultTitle"
+                               HorizontalAlignment="Center"
+                               FontFamily="{x:Static local:AppFonts.Display}"
+                               FontSize="24"
+                               Foreground="{StaticResource TextBrush}" />
+                    <TextBlock x:Name="ResultDetail"
+                               HorizontalAlignment="Center"
+                               Margin="0,10,0,0"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               Foreground="{StaticResource AccentBrush}" />
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                Margin="0,20,0,0">
+                        <Button Content="RETRY"
+                                Style="{StaticResource MenuButton}"
+                                Click="OnResultRetry"
+                                Height="34"
+                                Padding="24,8"
+                                FontSize="12" />
+                        <Button Content="MENU"
+                                Style="{StaticResource MenuButton}"
+                                Click="OnResultMenu"
+                                Height="34"
+                                Margin="10,0,0,0"
+                                Padding="24,8"
+                                FontSize="12" />
+                    </StackPanel>
+                    <TextBlock Text="R 重试      Esc 返回菜单"
+                               x:Name="ResultHint"
+                               FontFamily="{x:Static local:AppFonts.Cjk}"
+                               HorizontalAlignment="Center"
+                               Margin="0,14,0,0"
+                               FontSize="10"
+                               Foreground="{StaticResource DimBrush}" />
+                </StackPanel>
+            </Grid>
+
+            <!-- 右：顶部 NEXT，底部 PPS -->
+            <Grid Grid.Column="2" Margin="18,0,0,0">
+                <StackPanel VerticalAlignment="Top">
+                    <TextBlock Text="NEXT" Style="{StaticResource LabelText}" />
+                    <views:PiecePreviewView x:Name="Next1" Height="46" Margin="0,8,0,0" />
+                    <views:PiecePreviewView x:Name="Next2" Height="46" Margin="0,6,0,0" />
+                    <views:PiecePreviewView x:Name="Next3" Height="46" Margin="0,6,0,0" />
+                    <views:PiecePreviewView x:Name="Next4" Height="46" Margin="0,6,0,0" />
+                    <views:PiecePreviewView x:Name="Next5" Height="46" Margin="0,6,0,0" />
+                </StackPanel>
+
+                <!-- 动作文字挪到左侧了 -->
+
+                <StackPanel VerticalAlignment="Bottom">
+                    <TextBlock Text="PPS" Style="{StaticResource LabelText}" />
+                    <TextBlock x:Name="PpsText" Text="0.00" Style="{StaticResource ValueText}" />
+
+                    <TextBlock Text="PIECES" Style="{StaticResource LabelText}" Margin="0,14,0,0" />
+                    <TextBlock x:Name="PiecesText" Text="0" Style="{StaticResource ValueText}" />
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <!-- 设置 -->
+        <Grid x:Name="SettingsRoot" Background="Transparent" Visibility="Collapsed">
+            <Grid Width="640"
+                  Margin="24,22"
+                  HorizontalAlignment="Center"
+                  VerticalAlignment="Center">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0" Orientation="Horizontal">
+                    <TextBlock Text="SETTINGS"
+                               FontFamily="{x:Static local:AppFonts.Display}"
+                               FontSize="26"
+                               Foreground="{StaticResource TextBrush}"
+                               VerticalAlignment="Bottom" />
+                    <TextBlock Text="设置"
+                               FontFamily="{x:Static local:AppFonts.Cjk}"
+                               FontSize="12"
+                               Margin="10,0,0,3"
+                               Foreground="{StaticResource DimBrush}"
+                               VerticalAlignment="Bottom" />
+                </StackPanel>
+
+                <ScrollViewer Grid.Row="1"
+                              Margin="0,14,0,0"
+                              VerticalScrollBarVisibility="Hidden"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Focusable="False">
+                    <StackPanel x:Name="SettingsRows" Margin="0,0,12,0" />
+                </ScrollViewer>
+
+                <Grid Grid.Row="2" Margin="0,16,0,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="CHANGES APPLY TO THE NEXT GAME"
+                                   FontSize="10"
+                                   Foreground="{StaticResource DimBrush}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="  下一局生效"
+                                   FontFamily="{x:Static local:AppFonts.Cjk}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource DimBrush}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="RESET"
+                                Style="{StaticResource MenuButton}"
+                                Click="OnSettingsReset"
+                                Height="38"
+                                Padding="22,10"
+                                FontSize="12" />
+                        <Button Content="DONE"
+                                Style="{StaticResource MenuButton}"
+                                Click="OnSettingsDone"
+                                Height="38"
+                                Margin="10,0,0,0"
+                                Padding="30,10"
+                                FontSize="12" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- 关于 -->
+        <Grid x:Name="AboutRoot" Background="Transparent" Visibility="Collapsed">
+            <StackPanel Width="470" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock Text="ALTETR"
+                           FontFamily="{x:Static local:AppFonts.Display}"
+                           FontSize="40"
+                           Foreground="{StaticResource TextBrush}" />
+                <TextBlock x:Name="AboutVersion"
+                           Margin="0,4,0,0"
+                           FontFamily="{x:Static local:AppFonts.Cjk}"
+                           FontSize="11"
+                           Foreground="{StaticResource DimBrush}" />
+
+                <Border Height="1" Margin="0,22,0,18" Background="{StaticResource PanelBorderBrush}" />
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="AUTHOR" Style="{StaticResource LabelText}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="Anming_cat"
+                               FontSize="13"
+                               Foreground="{StaticResource TextBrush}"
+                               VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="GITHUB" Style="{StaticResource LabelText}" VerticalAlignment="Center" />
+                    <TextBlock x:Name="AboutGithub"
+                               Grid.Column="1"
+                               Text="github.com/AnmingCat/ALTETR"
+                               FontSize="13"
+                               Cursor="Hand"
+                               Foreground="{StaticResource AccentBrush}"
+                               MouseLeftButtonUp="OnGithubClick"
+                               VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="ENGINE" Style="{StaticResource LabelText}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text=".NET 10 / WPF"
+                               FontSize="13"
+                               Foreground="{StaticResource TextBrush}"
+                               VerticalAlignment="Center" />
+                </Grid>
+
+                <Border Height="1" Margin="0,14,0,16" Background="{StaticResource PanelBorderBrush}" />
+
+                <TextBlock FontFamily="{x:Static local:AppFonts.Cjk}"
+                           FontSize="11"
+                           Foreground="{StaticResource DimBrush}"
+                           TextWrapping="Wrap"
+                           LineHeight="19"
+                           Text="本项目由 AI 协助开发，如有 bug 请及时向我们反馈 OvO！！" />
+
+                <Button Content="关闭 / CLOSE"
+                        Style="{StaticResource MenuButton}"
+                        Click="OnAboutClose"
+                        Height="36"
+                        Padding="26,8"
+                        FontSize="12"
+                        Margin="0,26,0,0"
+                        HorizontalAlignment="Left" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 主菜单 -->
+        <Grid x:Name="MenuRoot" Background="Transparent">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock x:Name="MenuTitle"
+                               Text="ALTETR"
+                               Cursor="Hand"
+                               ToolTip="点击查看关于"
+                               MouseLeftButtonUp="OnTitleClick"
+                               MouseEnter="OnTitleEnter"
+                               MouseLeave="OnTitleLeave"
+                               HorizontalAlignment="Center"
+                               FontFamily="{x:Static local:AppFonts.Display}"
+                               FontSize="76"
+                               Foreground="{StaticResource TextBrush}" />
+                    <!-- 悬停时淡入的下划线，占位常驻所以不会顶动下面的内容 -->
+                    <Border x:Name="MenuTitleUnderline"
+                            Height="2"
+                            Opacity="0"
+                            Margin="0,2,0,0"
+                            Width="{Binding ActualWidth, ElementName=MenuTitle}"
+                            Background="{StaticResource AccentBrush}" />
+                </StackPanel>
+                <TextBlock x:Name="MenuSubtitle"
+                           Text="OFFLINE TETRIS"
+                           HorizontalAlignment="Center"
+                           Margin="0,4,0,0"
+                           FontSize="11"
+                           Foreground="{StaticResource DimBrush}" />
+
+                <StackPanel x:Name="MenuButtons"
+                            Orientation="Vertical"
+                            HorizontalAlignment="Center"
+                            Width="252"
+                            Margin="0,44,0,0">
+                    <Button Content="40 LINES"
+                            Style="{StaticResource MenuButton}"
+                            Click="OnStartFortyLines"
+                            Margin="0,0,0,10" />
+                    <Button Content="ZEN"
+                            Style="{StaticResource MenuButton}"
+                            Click="OnStartZen"
+                            Margin="0,0,0,10" />
+                    <Button Content="SETTINGS"
+                            Style="{StaticResource MenuButton}"
+                            Click="OnSettings" />
+                </StackPanel>
+
+                <TextBlock x:Name="BestText"
+                           HorizontalAlignment="Center"
+                           Margin="0,26,0,0"
+                           FontSize="12"
+                           Foreground="{StaticResource DimBrush}"
+                           Text="BEST  --" />
+
+                <StackPanel x:Name="MenuHints" Margin="0,48,0,0">
+                    <TextBlock x:Name="MenuHintText"
+                               HorizontalAlignment="Center"
+                               FontFamily="{x:Static local:AppFonts.Cjk}"
+                               FontSize="12"
+                               Foreground="{StaticResource DimBrush}"
+                               Text="WASD移动，↑↓←→旋转，shift更换并储存方块，Esc退出" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

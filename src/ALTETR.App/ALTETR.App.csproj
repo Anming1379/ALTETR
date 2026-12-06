@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>Altetr.App</RootNamespace>
+    <AssemblyName>ALTETR</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Version>0.2.0</Version>
+    <Product>ALTETR</Product>
+    <Company>Anmin</Company>
+  </PropertyGroup>
+
+  <!-- 图标既作为 exe 资源（ApplicationIcon），也作为 WPF 资源给窗口用：
+       窗口标题栏和任务栏读的是 Window.Icon，光有 ApplicationIcon 不够。 -->
+  <ItemGroup>
+    <Resource Include="app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ALTETR.Core\ALTETR.Core.csproj" />
+  </ItemGroup>
+
+  <!-- 字体与音效直接从 assets 链接到输出目录，避免仓库里存在重复副本。 -->
+  <ItemGroup>
+    <Content Include="..\..\assets\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\..\assets\sound\wav\se_*.wav" Link="Assets\Sound\%(Filename)%(Extension)">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+
+</Project>

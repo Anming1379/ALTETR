@@ -1,0 +1,210 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Altetr.App.Audio;
+using Altetr.Core;
+
+namespace Altetr.App;
+
+public partial class App : Application
+{
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        SoundPool.Preload();
+
+        var window = new MainWindow();
+        MainWindow = window;
+        window.Show();
+
+        // 进程内渲染自检：本机截图不可靠，直接用 RenderTargetBitmap 回验界面。
+        if (e.Args.Contains("--smoke")) RunSmoke(window, "game");
+        else if (e.Args.Contains("--smoke-menu")) RunSmoke(window, "menu");
+        else if (e.Args.Contains("--smoke-menu-early")) RunSmoke(window, "menu-early");
+        else if (e.Args.Contains("--smoke-fx")) RunSmoke(window, "fx");
+        else if (e.Args.Contains("--smoke-undo")) RunSmoke(window, "undo");
+        else if (e.Args.Contains("--smoke-hold")) RunSmoke(window, "hold");
+        else if (e.Args.Contains("--smoke-cells")) RunSmoke(window, "cells");
+        else if (e.Args.Contains("--smoke-countdown")) RunSmoke(window, "countdown");
+        else if (e.Args.Contains("--smoke-esc")) RunSmoke(window, "esc");
+        else if (e.Args.Contains("--smoke-about")) RunSmoke(window, "about");
+        else if (e.Args.Contains("--smoke-keys")) RunSmoke(window, "keys");
+        else if (e.Args.Contains("--smoke-hover")) RunSmoke(window, "hover");
+        else if (e.Args.Contains("--smoke-settings")) RunSmoke(window, "settings");
+        else if (e.Args.Contains("--smoke-finish")) RunSmoke(window, "finish");
+    }
+
+    private async void RunSmoke(MainWindow window, string mode)
+    {
+        switch (mode)
+        {
+            case "game":
+                window.StartGame(GameMode.FortyLines);
+                // 先等过 600ms 的开局倒计时，再注入一次硬降按键，
+                // 这样自检覆盖 键盘 -> 输入映射 -> 引擎 -> 渲染 的完整链路。
+                await Task.Delay(2350);
+                window.SimulateKey(System.Windows.Input.Key.S, down: true);
+                window.SimulateKey(System.Windows.Input.Key.S, down: false);
+                await Task.Delay(350);
+                break;
+
+            case "finish":
+                window.StartGame(GameMode.FortyLines);
+                await Task.Delay(800);
+
+                // 1) 先强制结算，验证结束后 R 能重开。
+                window.ForceFinishForSmoke();
+                await Task.Delay(600);
+                window.SimulateKey(System.Windows.Input.Key.R, down: true);
+                window.SimulateKey(System.Windows.Input.Key.R, down: false);
+                await Task.Delay(300);
+
+                // 2) 再结算一次，让截图停在结算面板上。
+                window.ForceFinishForSmoke();
+                await Task.Delay(700);
+                break;
+
+            case "settings":
+                window.OpenSettingsForSmoke();
+                await Task.Delay(400);
+                window.ExpandFirstSettingSection();
+                window.ClickFirstSettingPlus();   // DAS 110 -> 115，顺便验证存档
+                await Task.Delay(250);
+                break;
+
+            case "fx":
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2300);         // 等倒计时结束、场景稳定
+                window.Dispatcher.Invoke(() => window.SmokeEffects());
+                await Task.Delay(70);
+                break;
+
+            case "undo":
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2300);         // 过 3-2-1 倒计时
+                window.SimulateKey(System.Windows.Input.Key.S, down: true);
+                window.SimulateKey(System.Windows.Input.Key.S, down: false);
+                await Task.Delay(300);
+                window.TryHistoryJump(undo: true);
+                await Task.Delay(220);
+                break;
+
+            case "hover":
+                await Task.Delay(900);
+                window.HoverTitleForSmoke();
+                await Task.Delay(400);
+                break;
+
+            case "keys":
+                window.OpenSettingsForSmoke();
+                await Task.Delay(300);
+                window.StartRebindForSmoke(GameAction.MoveLeft);
+                await Task.Delay(200);
+                window.SimulateKey(System.Windows.Input.Key.Q, down: true);
+                window.SimulateKey(System.Windows.Input.Key.Q, down: false);
+                await Task.Delay(300);
+                break;
+
+            case "about":
+                await Task.Delay(700);
+                window.OpenAboutForSmoke();
+                await Task.Delay(600);
+                break;
+
+            case "esc":
+                // 按住 ESC 时提示文字很长，验证左右侧栏不会被挤动。
+                window.StartGame(GameMode.FortyLines);
+                await Task.Delay(2300);
+                window.SimulateKey(System.Windows.Input.Key.Escape, down: true);
+                await Task.Delay(350);
+                break;
+
+            case "countdown":
+                // 倒计时中途截一帧，确认显示的是数字。
+                window.StartGame(GameMode.FortyLines);
+                await Task.Delay(420);
+                break;
+
+            case "cells":
+                // 堆几块再打开"每格描边"，用于对比两种描边模式。
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2300);
+                for (var i = 0; i < 6; i++)
+                {
+                    window.SimulateKey(System.Windows.Input.Key.S, down: true);
+                    window.SimulateKey(System.Windows.Input.Key.S, down: false);
+                    await Task.Delay(90);
+                }
+
+                window.SmokeCellLines(true);
+                await Task.Delay(150);
+                break;
+
+            case "hold":
+                // 验证 DAS/ARR 长按移动：按住 D 一段时间，检查移动音效是否是每格一次。
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2300);
+                SoundPool.ResetCounters();
+                window.SimulateKey(System.Windows.Input.Key.D, down: true);
+                await Task.Delay(600);
+                window.SimulateKey(System.Windows.Input.Key.D, down: false);
+                await Task.Delay(120);
+                break;
+
+            case "menu-early":
+                await Task.Delay(240);    // 菜单入场动画中途，用于验证动画确实在跑
+                break;
+
+            default:
+                await Task.Delay(1000);   // 等菜单的错开入场播完
+                break;
+        }
+
+        try
+        {
+            var output = Path.Combine(Path.GetTempPath(), $"altetr-smoke-{mode}.png");
+            var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
+            var content = (FrameworkElement)window.Content;
+            var width = Math.Max(1, (int)Math.Round(content.ActualWidth * scale));
+            var height = Math.Max(1, (int)Math.Round(content.ActualHeight * scale));
+
+            var bitmap = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            bitmap.Render(content);
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using (var stream = File.Create(output)) encoder.Save(stream);
+
+            File.WriteAllText(
+                Path.Combine(Path.GetTempPath(), $"altetr-smoke-{mode}.txt"),
+                $"png={output}\nsize={width}x{height}\nscale={scale}\n" +
+                $"fonts={string.Join(" | ", AppFonts.EnumerateFamilies())}\n" +
+                $"engineTime={window.EngineSeconds:0.000}s\npieces={window.EnginePieces}\n" +
+                $"score={window.EngineScore}\n" +
+                $"running={window.IsRunning}\n" +
+                $"moveSounds={window.SoundPlayCount("move")}\n" +
+                $"sounds={window.LoadedSounds}\n" +
+                $"soundVoices={window.ReadyVoices}\n" +
+                $"countdownSounds={window.SoundPlayCount("countdown")}\n" +
+                $"goSounds={window.SoundPlayCount("go")}\n" +
+                $"layout={window.LayoutProbe()}\n" +
+                $"storage={Altetr.App.Storage.AppStorage.DirectoryPath}\n" +
+                $"icon={window.IconProbe()}\n" +
+                $"keys={window.KeyNameFor(GameAction.MoveLeft)}/{window.KeyNameFor(GameAction.HardDrop)}\n" +
+                $"keysCustom={window.KeysCustomized}\n" +
+                $"menuHint={window.MenuHintVisible}\n" +
+                $"{window.TitleHoverProbe()}\n");
+
+            Shutdown(0);
+        }
+        catch (Exception ex)
+        {
+            File.WriteAllText(
+                Path.Combine(Path.GetTempPath(), $"altetr-smoke-{mode}.txt"),
+                $"error={ex}");
+            Shutdown(1);
+        }
+    }
+}
