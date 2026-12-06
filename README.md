@@ -36,8 +36,21 @@ DisableProgramGroupPage / DisableReadyPage / DisableFinishedPage` 全部关掉�
 需要提权时自动走一次 `runas`；下载或安装失败才弹提示让人手动装。
 
 **图标**：源图 `D:\Anmin\Pictures\AbsentMotion\新项目 2.png`，用
-`powershell -File _tools\make_icon.ps1 -Source <png> -Target src\ALTETR.App\app.ico` 生成
-（去白底 → 裁正方形 → 16/24/32/48/64/128/256 七帧，PNG 压缩写 ICO）。
+`powershell -File _tools\make_icon.ps1 -Source <png> -Target src\ALTETR.App\app.ico` 生成。
+流程是去白底 → 裁正方形 → 分步降采样（1080→540→270→…→目标尺寸，比一次大倍率缩更保笔画）
+→ 小尺寸 unsharp 锐化（≤32 用 1.35、48 用 0.85）→ 16/24/32/48/64/128/256 七帧写 ICO。
+
+`≤ 64` 用 BMP(DIB) 帧、`> 64` 用 PNG 帧——资源管理器在部分系统上对 PNG 帧支持不稳，
+DIB 最保险。注意原图是 `ALTETR` 六个字母，16 / 32 px 时每个字母只剩 2~3 px，
+**物理上无法清晰**；48 px 起可读，128 / 256 完全清楚。
+如果哪天想让 16~64 换一个简化标记，脚本留了开关：
+
+```powershell
+# 16~64 用首字母 A 的矢量笔画（任意尺寸都清楚），128/256 仍用原图
+_tools\make_icon.ps1 -Source <png> -Target src\ALTETR.App\app.ico -Mark A
+# 16~64 用 T 方块
+_tools\make_icon.ps1 -Source <png> -Target src\ALTETR.App\app.ico -Mark T
+```
 csproj 里同时配了 `ApplicationIcon`（exe / 快捷方式读它）和 `<Resource Include="app.ico" />`
 + `Window.Icon="app.ico"`（标题栏 / 任务栏读的是窗口图标，光有 exe 图标不够）。
 
