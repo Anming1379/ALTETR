@@ -245,4 +245,4 @@ Finesse 统计、Stride Mode、回放、Cheese/Backfire、DCD 与 IRS/IHS 缓冲
 代码由 AI 协助开发；游戏机制参考 TETR.IO 的公开行为，**不含任何官方素材**——
 字体用的是 Archivo 与 Material Symbols（各自遵循 OFL / Apache-2.0），音效为自制/免费素材转换而来。
 
-如有 bug 请到 [Issues](https://github.com/Anming_cat/ALTETR/issues) 反馈。
+如有 bug 请到 [Issues](https://github.com/Anming1379/ALTETR/issues) 反馈。

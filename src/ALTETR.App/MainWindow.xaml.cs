@@ -49,7 +49,7 @@ public partial class MainWindow : Window
     private const double MeteorGameLevel = 0.17;
 
     /// <summary>GitHub 地址（暂时是占位，等仓库建好换掉这里就行）。</summary>
-    private const string GitHubUrl = "https://github.com/Anming_cat/ALTETR";
+    private const string GitHubUrl = "https://github.com/Anming1379/ALTETR";
 
     private PiecePreviewView[] NextPreviews => _nextPreviews ??= new[] { Next1, Next2, Next3, Next4, Next5 };
 
