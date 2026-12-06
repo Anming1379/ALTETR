@@ -315,7 +315,7 @@
                     <TextBlock Text="GITHUB" Style="{StaticResource LabelText}" VerticalAlignment="Center" />
                     <TextBlock x:Name="AboutGithub"
                                Grid.Column="1"
-                               Text="github.com/AnmingCat/ALTETR"
+                               Text="github.com/Anming_cat/ALTETR"
                                FontSize="13"
                                Cursor="Hand"
                                Foreground="{StaticResource AccentBrush}"
