@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 
@@ -37,6 +37,7 @@ public static class SoundPool
         ["win"] = 1,
         ["countdown"] = 2,
         ["go"] = 1,
+        ["garbage"] = 3,
     };
 
     private static readonly Dictionary<string, float[]> Samples = new();
@@ -96,7 +97,11 @@ public static class SoundPool
         }
     }
 
-    public static void Play(string name)
+    /// <summary>
+    /// 播放一个音效。<paramref name="volume"/> 是这一声的独立音量，
+    /// 用来把对面 AI 的声音压低（0.3 倍），分清"我"和"对手"。
+    /// </summary>
+    public static void Play(string name, float volume = 1f)
     {
         Counters[name] = PlayCount(name) + 1;
 
@@ -122,7 +127,7 @@ public static class SoundPool
             if (oldest >= 0 && playing >= limit) Active.RemoveAt(oldest);
             if (Active.Count >= MaxVoices) Active.RemoveAt(0);
 
-            Active.Add(new Voice(name, buffer));
+            Active.Add(new Voice(name, buffer, Math.Clamp(volume, 0f, 1f)));
         }
     }
 
@@ -165,14 +170,17 @@ public static class SoundPool
 
     private sealed class Voice
     {
-        public Voice(string name, float[] samples)
+        public Voice(string name, float[] samples, float volume)
         {
             Name = name;
             Samples = samples;
+            Volume = volume;
             StartedAt = Environment.TickCount64;
         }
 
         public string Name { get; }
+
+        public float Volume { get; }
 
         public float[] Samples { get; }
 
@@ -209,8 +217,9 @@ public static class SoundPool
                     var samples = voice.Samples;
                     var limit = Math.Min(count, samples.Length - position);
 
+                    var gain = MasterVolume * voice.Volume;
                     for (var i = 0; i < limit; i++)
-                        buffer[offset + i] += samples[position + i] * MasterVolume;
+                        buffer[offset + i] += samples[position + i] * gain;
 
                     voice.Position = position + limit;
 

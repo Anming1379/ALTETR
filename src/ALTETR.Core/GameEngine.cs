@@ -60,6 +60,12 @@ public sealed class GameEngine
     /// <summary>B2B Charging 攒下来的 Surge 行数，链一断就一次性砸出去。</summary>
     private int _surge;
 
+    /// <summary>
+    /// 这一次锁定是否消了行。对战模式的 Clutch Clear 只在"消了行"之后才把
+    /// 下一个方块顶到堆叠上方，否则生成位被占就是真的顶出。
+    /// </summary>
+    private bool _clutchEligible;
+
     // ---- 出块与持有 ----
     private PieceKind? _hold;
     private bool _holdUsed;
@@ -124,6 +130,9 @@ public sealed class GameEngine
     public ActivePiece? CurrentPiece => _piece;
 
     public PieceKind? HoldPiece => _hold;
+
+    /// <summary>这一块还能不能用 Hold（每块一次，且配置里允许）。</summary>
+    public bool CanHold => _config.AllowHold && !_holdUsed && _state == PlayState.Playing;
 
     public int Score => _score;
 
@@ -384,6 +393,7 @@ public sealed class GameEngine
         _pendingPresses.Clear();
         _garbage.Clear();
         _surge = 0;
+        _clutchEligible = false;
 
         SpawnNext();
         Emit(GameEventKind.Ready);
@@ -806,6 +816,7 @@ public sealed class GameEngine
 
         if (lines > 0) _board.ClearRows(fullRows);
         var allClear = _board.IsEmpty;
+        _clutchEligible = lines > 0;
 
         var (gained, result) = ResolveScore(piece.Kind, spin, lines, allClear, fullRows);
         _score += gained;
@@ -826,6 +837,7 @@ public sealed class GameEngine
         }
 
         // 锁定位置整个在可见区之上算 Lock Out。
+        // 对战模式不判死（TETR.IO 默认关闭 Lock Out，只认生成位被占的 Block Out）。
         if (cells.All(c => c.Y < Board.VisibleTopRow))
         {
             if (_config.Mode == GameMode.Zen)
@@ -834,9 +846,12 @@ public sealed class GameEngine
                 return;
             }
 
-            _state = PlayState.Finished;
-            Emit(GameEventKind.GameOver, result);
-            return;
+            if (_config.Mode != GameMode.Versus)
+            {
+                _state = PlayState.Finished;
+                Emit(GameEventKind.GameOver, result);
+                return;
+            }
         }
 
         _holdUsed = false;
@@ -1045,6 +1060,9 @@ public sealed class GameEngine
     private bool TryClutchSpawn(PieceKind kind, Rotation rotation, int x, ref int y)
     {
         if (!_config.Clutch) return false;
+
+        // 对战：Clutch Clear 只在上一手消了行时才生效（TETR.IO 的规则）。
+        if (_config.Mode == GameMode.Versus && !_clutchEligible) return false;
 
         for (var lift = 1; lift <= Board.BufferRows; lift++)
         {

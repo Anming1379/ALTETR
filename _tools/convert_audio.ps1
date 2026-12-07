@@ -32,6 +32,7 @@ $entries = @(
     @{ Source = "clear_tetris";  Target = "se_clear_tetris.wav" }
     @{ Source = "clear_btb";     Target = "se_clear_btb.wav" }
     @{ Source = "win";           Target = "se_win.wav" }
+    @{ Source = "garbage";       Target = "se_garbage.wav" }
     @{ Source = "wav/321";       Target = "se_countdown.wav"; Trim = $true }
     @{ Source = "wav/GO";        Target = "se_go.wav";        Trim = $true }
 )

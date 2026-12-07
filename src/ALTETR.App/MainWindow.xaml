@@ -299,8 +299,15 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <!-- 玩家：信息栏 -->
-            <StackPanel Grid.Column="0" Width="132" Margin="0,0,12,0" VerticalAlignment="Stretch">
+            <!-- 玩家：信息栏（和单人一样，三段式：上 HOLD/NEXT、中 动作文字、下 统计） -->
+            <Grid Grid.Column="0" Width="132" Margin="0,0,12,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
                 <TextBlock Text="YOU"
                            Style="{StaticResource LabelText}"
                            HorizontalAlignment="Right" />
@@ -317,8 +324,35 @@
                     <views:PiecePreviewView x:Name="VsNext2" Height="40" Margin="0,4,0,0" />
                     <views:PiecePreviewView x:Name="VsNext3" Height="40" Margin="0,4,0,0" />
                 </StackPanel>
+                </StackPanel>
 
-                <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Right">
+                <!-- 动作文字：和单人一样摆在左栏中部，底下压一根 2px 的强调线 -->
+                <StackPanel x:Name="VsActionPanel"
+                            Grid.Row="1"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Stretch"
+                            Margin="0,0,10,0"
+                            Opacity="0"
+                            IsHitTestVisible="False">
+                    <TextBlock x:Name="VsActionText"
+                               FontSize="15"
+                               FontWeight="Bold"
+                               TextWrapping="Wrap"
+                               Foreground="{StaticResource TextBrush}" />
+                    <Border x:Name="VsActionBar"
+                            Height="2"
+                            Width="84"
+                            HorizontalAlignment="Left"
+                            Margin="0,6,0,0"
+                            Background="{StaticResource AccentBrush}"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="VsActionBarScale" ScaleX="0" ScaleY="1" />
+                        </Border.RenderTransform>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel Grid.Row="2" HorizontalAlignment="Right">
                     <TextBlock Text="LINES" Style="{StaticResource LabelText}" HorizontalAlignment="Right" />
                     <TextBlock x:Name="VsLinesText"
                                Text="0"
@@ -331,23 +365,40 @@
                                Style="{StaticResource ValueText}"
                                HorizontalAlignment="Right"
                                TextAlignment="Right" />
+
+                    <TextBlock Text="TIME" Style="{StaticResource LabelText}" HorizontalAlignment="Right" Margin="0,10,0,0" />
+                    <TextBlock x:Name="VsTimeText"
+                               Text="0:00.000"
+                               Margin="0,2,0,0"
+                               FontFamily="{x:Static local:AppFonts.Ui}"
+                               FontSize="19"
+                               Foreground="{StaticResource TextBrush}"
+                               HorizontalAlignment="Right"
+                               TextAlignment="Right"
+                               Typography.NumeralAlignment="Tabular" />
                 </StackPanel>
-            </StackPanel>
+            </Grid>
 
             <!-- 玩家：场地 -->
-            <views:BoardView x:Name="VsPlayerBoard"
-                             Grid.Column="1"
-                             HorizontalAlignment="Center"
-                             VerticalAlignment="Center" />
+            <Grid Grid.Column="1">
+                <views:BoardView x:Name="VsPlayerBoard"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center" />
+                <views:FxLayer x:Name="VsPlayerFx"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Width="{Binding ActualWidth, ElementName=VsPlayerBoard}"
+                               Height="{Binding ActualHeight, ElementName=VsPlayerBoard}" />
+            </Grid>
 
             <views:GarbageMeter x:Name="VsPlayerGarbage"
                                 Grid.Column="2"
-                                Width="10"
-                                Margin="6,0,0,0"
-                                VerticalAlignment="Center" />
+                                Width="12"
+                                Margin="7,0,0,0"
+                                VerticalAlignment="Stretch" />
 
             <!-- 中间：VS / 回合 / 结果 -->
-            <Grid Grid.Column="3" Width="150" Margin="10,0">
+            <Grid Grid.Column="3" Width="164" Margin="10,0">
                 <StackPanel VerticalAlignment="Center" x:Name="VsCenterPanel">
                     <TextBlock x:Name="VsRoundText"
                                Text="ROUND 1"
@@ -372,7 +423,7 @@
                 <Viewbox HorizontalAlignment="Center"
                          VerticalAlignment="Center"
                          StretchDirection="DownOnly"
-                         MaxWidth="150"
+                         MaxWidth="164"
                          IsHitTestVisible="False">
                     <TextBlock x:Name="VsBigHint"
                                Margin="8,0"
@@ -382,20 +433,36 @@
                                Opacity="0" />
                 </Viewbox>
 
-                <StackPanel x:Name="VsActionPanel"
-                            VerticalAlignment="Top"
+                <!-- 每回合结束的中场结算 -->
+                <StackPanel x:Name="VsRoundPanel"
+                            VerticalAlignment="Center"
                             HorizontalAlignment="Center"
-                            Margin="0,44,0,0"
-                            Opacity="0"
-                            IsHitTestVisible="False">
-                    <TextBlock x:Name="VsActionText"
-                               FontSize="13"
-                               FontWeight="Bold"
-                               TextWrapping="Wrap"
+                            Visibility="Collapsed">
+                    <TextBlock x:Name="VsRoundPanelTitle"
+                               Text="ROUND 1"
+                               HorizontalAlignment="Center"
+                               FontFamily="{x:Static local:AppFonts.Cjk}"
+                               FontSize="11"
+                               Foreground="{StaticResource DimBrush}" />
+                    <TextBlock x:Name="VsRoundPanelWinner"
+                               Text="YOU WIN"
+                               HorizontalAlignment="Center"
+                               Margin="0,8,0,0"
                                TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               FontFamily="{x:Static local:AppFonts.Display}"
+                               FontSize="20"
                                Foreground="{StaticResource TextBrush}" />
+                    <TextBlock x:Name="VsRoundPanelScore"
+                               Text="1 : 0"
+                               HorizontalAlignment="Center"
+                               Margin="0,10,0,0"
+                               FontSize="14"
+                               Foreground="{StaticResource AccentBrush}"
+                               Typography.NumeralAlignment="Tabular" />
                 </StackPanel>
 
+                <!-- 整场结束的结算页（和单人对齐：标题 / 细节 / 并排按钮 / 底部提示） -->
                 <StackPanel x:Name="VsResultPanel"
                             VerticalAlignment="Center"
                             HorizontalAlignment="Center"
@@ -405,61 +472,82 @@
                                TextAlignment="Center"
                                TextWrapping="Wrap"
                                FontFamily="{x:Static local:AppFonts.Display}"
-                               FontSize="20"
+                               FontSize="24"
                                Foreground="{StaticResource TextBrush}" />
                     <TextBlock x:Name="VsResultDetail"
                                HorizontalAlignment="Center"
-                               Margin="0,8,0,0"
-                               FontFamily="{x:Static local:AppFonts.Cjk}"
-                               FontSize="11"
+                               Margin="0,10,0,0"
+                               FontSize="12"
                                TextAlignment="Center"
                                TextWrapping="Wrap"
                                Foreground="{StaticResource AccentBrush}" />
-                    <Button Content="RETRY"
-                            Style="{StaticResource MenuButton}"
-                            Click="OnVersusRetry"
-                            Height="30"
-                            Padding="16,6"
-                            FontSize="11"
-                            Margin="0,14,0,0" />
-                    <Button Content="MENU"
-                            Style="{StaticResource MenuButton}"
-                            Click="OnVersusMenu"
-                            Height="30"
-                            Padding="16,6"
-                            FontSize="11"
-                            Margin="0,6,0,0" />
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                Margin="0,16,0,0">
+                        <Button Content="RETRY"
+                                Style="{StaticResource MenuButton}"
+                                Click="OnVersusRetry"
+                                Height="32"
+                                Padding="16,6"
+                                FontSize="11" />
+                        <Button Content="MENU"
+                                Style="{StaticResource MenuButton}"
+                                Click="OnVersusMenu"
+                                Height="32"
+                                Margin="8,0,0,0"
+                                Padding="16,6"
+                                FontSize="11" />
+                    </StackPanel>
+                    <TextBlock Text="R 重开整场      Esc 返回菜单"
+                               HorizontalAlignment="Center"
+                               Margin="0,12,0,0"
+                               FontSize="10"
+                               Foreground="{StaticResource DimBrush}" />
                 </StackPanel>
             </Grid>
 
             <views:GarbageMeter x:Name="VsAiGarbage"
                                 Grid.Column="4"
-                                Width="10"
-                                Margin="0,0,6,0"
-                                VerticalAlignment="Center" />
+                                Width="12"
+                                Margin="0,0,7,0"
+                                VerticalAlignment="Stretch" />
 
             <!-- AI：场地 -->
-            <views:BoardView x:Name="VsAiBoard"
-                             Grid.Column="5"
-                             HorizontalAlignment="Center"
-                             VerticalAlignment="Center" />
+            <Grid Grid.Column="5">
+                <views:BoardView x:Name="VsAiBoard"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center" />
+                <views:FxLayer x:Name="VsAiFx"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               Width="{Binding ActualWidth, ElementName=VsAiBoard}"
+                               Height="{Binding ActualHeight, ElementName=VsAiBoard}" />
+            </Grid>
 
-            <!-- AI：信息栏 -->
-            <StackPanel Grid.Column="6" Width="132" Margin="12,0,0,0" VerticalAlignment="Stretch">
+            <!-- AI：信息栏（三段式，和玩家那栏对齐） -->
+            <Grid Grid.Column="6" Width="132" Margin="12,0,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
                 <TextBlock Text="AI"
                            Style="{StaticResource LabelText}" />
                 <StackPanel x:Name="AiWinPips"
                             Orientation="Horizontal"
                             Margin="0,6,0,0" />
+                </StackPanel>
 
-                <StackPanel VerticalAlignment="Center" Margin="0,26,0,0">
+                <StackPanel Grid.Row="1" VerticalAlignment="Center">
                     <TextBlock Text="INCOMING" Style="{StaticResource LabelText}" />
                     <TextBlock x:Name="VsAiIncomingText"
                                Text="0"
                                Style="{StaticResource ValueText}" />
                 </StackPanel>
 
-                <StackPanel VerticalAlignment="Bottom">
+                <StackPanel Grid.Row="2">
                     <TextBlock Text="LINES" Style="{StaticResource LabelText}" />
                     <TextBlock x:Name="VsAiLinesText"
                                Text="0"
@@ -469,7 +557,7 @@
                                Text="0.00"
                                Style="{StaticResource ValueText}" />
                 </StackPanel>
-            </StackPanel>
+            </Grid>
         </Grid>
         </Viewbox>
 

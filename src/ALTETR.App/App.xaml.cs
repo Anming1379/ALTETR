@@ -35,6 +35,8 @@ public partial class App : Application
         else if (e.Args.Contains("--smoke-versus")) RunSmoke(window, "versus");
         else if (e.Args.Contains("--smoke-versus-end")) RunSmoke(window, "versus-end");
         else if (e.Args.Contains("--smoke-versus-pick")) RunSmoke(window, "versus-pick");
+        else if (e.Args.Contains("--smoke-versus-esc")) RunSmoke(window, "versus-esc");
+        else if (e.Args.Contains("--smoke-versus-round")) RunSmoke(window, "versus-round");
         else if (e.Args.Contains("--smoke-versus-win")) RunSmoke(window, "versus-win");
         else if (e.Args.Contains("--smoke-settings")) RunSmoke(window, "settings");
         else if (e.Args.Contains("--smoke-finish")) RunSmoke(window, "finish");
@@ -101,7 +103,10 @@ public partial class App : Application
                 await Task.Delay(1200);
                 // 跳过倒计时，让两边真的开始落子，截图才看得出对战在跑
                 window.AdvanceVersusForSmoke(6000);
-                await Task.Delay(400);
+                // 塞点待落垃圾：玩家 5 行（黄色预警）、AI 11 行（触发 Windup）
+                window.QueueGarbageForSmoke(5, 11);
+                window.ShowVersusActionForSmoke("B2B TETRIS");
+                await Task.Delay(500);
                 break;
 
             case "versus-win":
@@ -110,6 +115,27 @@ public partial class App : Application
                 await Task.Delay(600);
                 window.FinishVersusForSmoke(playerLoses: false);
                 await Task.Delay(700);
+                break;
+
+            case "versus-round":
+                await Task.Delay(500);
+                window.StartVersusForSmoke(Altetr.Core.Ai.BotLevel.Normal);
+                window.AdvanceVersusForSmoke(2600);   // 跳过开局倒计时
+                window.LoseRoundForSmoke();
+                window.AdvanceVersusForSmoke(500);    // 回合结束，中场结算页出现
+                window.FreezeForSmoke();
+                await Task.Delay(600);
+                break;
+
+            case "versus-esc":
+                await Task.Delay(500);
+                window.StartVersusForSmoke(Altetr.Core.Ai.BotLevel.Normal);
+                await Task.Delay(800);
+                window.SimulateKey(System.Windows.Input.Key.Escape, down: true);
+                await Task.Delay(300);
+                window.FreezeForSmoke();   // 停在这一刻，截图里能看到 HOLD ESC
+                window.SimulateKey(System.Windows.Input.Key.Escape, down: false);
+                await Task.Delay(300);
                 break;
 
             case "versus-pick":
@@ -232,6 +258,7 @@ public partial class App : Application
                 $"menuHint={window.MenuHintVisible}\n" +
                 $"{window.TitleHoverProbe()}\n" +
                 $"{window.VersusProbe()}\n" +
+                $"{window.EscapeProbe()}\n" +
                 $"texts={window.DumpVisibleText()}\n");
 
             Shutdown(0);

@@ -85,6 +85,8 @@ dotnet run --project src/ALTETR.App -- --smoke-versus-pick # AI 难度选择页
 dotnet run --project src/ALTETR.App -- --smoke-versus    # 对战开局（跑过倒计时，AI 已落子）
 dotnet run --project src/ALTETR.App -- --smoke-versus-end # 整场打到 0:7（AI 赢）的结算画面
 dotnet run --project src/ALTETR.App -- --smoke-versus-win # 整场打到 7:0（玩家赢）的结算画面
+dotnet run --project src/ALTETR.App -- --smoke-versus-round # 单回合结束的中场结算页
+dotnet run --project src/ALTETR.App -- --smoke-versus-esc # 对战里长按 Esc 的提示
 dotnet run --project src/ALTETR.App -- --smoke-countdown # 开局 3-2-1 倒计时
 dotnet run --project src/ALTETR.App -- --smoke-menu-early# 菜单入场动画中途
 ```
@@ -112,6 +114,7 @@ installer\build.ps1 -Version 0.2.0
 | 返回菜单 | 按住 Esc 满 1 秒（防误触） |
 | 打开设置 | 菜单中按 O 或点 SETTINGS |
 | 对战重开 | R（带着当前难度重开整场） |
+| 对战返回菜单 | 长按 Esc 1 秒（按下就会在中间出现 `HOLD ESC`，别松手） |
 
 键位可以在设置页的 **CONTROLS / 按键** 分组里逐个重绑：点一下右侧的键名按钮，整个设置页
 进入"按任意键"状态（这时按 Esc 取消），按下想要的新键就写进存档。**一个键只能绑一个动作**——
@@ -137,18 +140,37 @@ installer\build.ps1 -Version 0.2.0
 | Opener Phase | 前 14 个方块期间，抵消量翻倍 |
 | Windup | 单次收到的攻击 ≥ 8 行时拆成每段 4 行：先等 1 秒，之后每段间隔 0.5 秒，最多 4 段 |
 | 垃圾外观 | 灰色（`#585b70`）实心块，同一堆垃圾只画外轮廓，和彩色方块区分 |
-| 危险阈值 | 待落垃圾 ≥ 8 行亮红；垃圾条按段画，最下面一段实心（马上要落） |
+| 危险阈值 | 待落垃圾 ≥ 8 行整条套红边 |
+| 警告条 | 场地两侧的竖条，从下往上堆：倒计时过半前是半透明黄，过半变实心红（马上要落），Windup 时顶部一条金线 |
+| 回合节奏 | 一回合结束有 1.8 秒的中场结算页（回合号 / 谁赢 / 当前比分），然后下一回合重新 3-2-1-GO |
+| 顶出判定 | **只有 Block Out 判负**（生成位被占且这一手没消行）；锁在可见区之上不判死——TETR.IO 默认关闭 Lock Out |
+| Clutch Clear | 消了行之后如果生成位被占，下一个方块会被顶到堆叠上方继续打（每帧只对"刚消过行"生效） |
+| 界面 | 和单人同一套骨架：上 HOLD/NEXT、中动作文字（带 2px 下划线）、下 SCORE/LINES/TIME；中间一列放回合号、比分 pip、大提示和中场/最终结算页 |
+| 窗口 | 进对战时窗口会自己长大，长完之后重新摆回屏幕正中 |
+| 音效 | 对手（AI）那边的落子与消行按 **30% 音量**播放，和玩家自己区分开；垃圾落下 / 送出各有闷响 |
 
 **AI 怎么下**（`Core/Ai/VersusBot.cs`）：枚举"每个旋转态 × 每一列"的所有落点，拿场地副本试摆一次，
-用启发式打分（总高度、空洞数、相邻列凹凸、消行数、最高柱），选最高分的落点，
-然后把"转几次、移到哪一列、硬降"拆成一个个按键慢慢按出去。全部走 `GameEngine.Press`，
+用一套线性评价函数打分，选分最高的落点；顺便还会比较"先 Hold 换一手"会不会更好，会就换。
+然后把"转几次、移到哪一列、硬降"拆成一个个按键按出去。全部走 `GameEngine.Press`，
 踢墙、锁定延迟、垃圾行、顶出都受同一套规则约束，**没有作弊**。
 
-| 难度 | 思考时长 | 按键间隔 | 走错概率 |
+评价函数用的是公认比较强的一组线性特征（比"高度 + 空洞 + 凹凸"三件套干净得多）：
+
+```
+分 = -4.500 × 落点高度 + 3.418 × 消掉的自身格数
+     - 3.218 × 行接缝 - 9.349 × 列接缝
+     - 7.899 × 空洞   - 3.386 × 井深
+```
+
+**三档难度用的是同一个脑子，只有手速不同**（想让它弱就让它慢，而不是让它下得蠢）：
+
+| 难度 | 思考时长 | 按键间隔 | 3 分钟能消（实测） |
 |---|---|---|---|
-| EASY | 420 ms | 130 ms | 35% |
-| NORMAL | 200 ms | 70 ms | 12% |
-| HARD | 80 ms | 28 ms | 2% |
+| EASY | 520 ms | 120 ms | 61 行 / 0.89 PPS |
+| NORMAL | 220 ms | 60 ms | 137 行 / 1.96 PPS |
+| HARD | 70 ms | 22 ms | 483 行 / 6.76 PPS |
+
+表格里的数字可以用基准命令自己跑：`dotnet run --project src/ALTETR.Tests -- botbench`。
 
 对战固定重力 400 ms/格（约 Engaging 档），不用 Clutch（生成位被占即顶出）。
 
@@ -215,7 +237,10 @@ assets/               字体与音效（构建时链接到输出目录）
 - **Zen 顶出**：不做 Clutch，生成位被占或整块锁在可见区之上时立刻清场（显示 RESET）并继续。
 - **倒计时输入**：Ready 阶段按住的左右/软降会先记下来，进入 Playing 的那一帧再真正生效，
   所以看到 GO 之前按住方向键不会白按。
-- **音效**：`clear_tetris` 同时用于四消和特殊消行（Spin），普通消行用 `clear_line`，
+- **音效**：共 14 个（`move / rotate / spin / soft / hdrop / hold / lose / clear_line /
+  clear_tetris / clear_btb / win / countdown / go / garbage`）。`garbage` 是给对战用的闷响
+  （用 `ffmpeg` 合成的低频正弦 + 噪声瞬态），播放时支持独立音量：对手那边的声音固定 30%。
+- **音效细节**：`clear_tetris` 同时用于四消和特殊消行（Spin），普通消行用 `clear_line`，
   40L 通关用 `win`；开局倒数每个数字响一次 `countdown`，显示 GO 的瞬间响 `go`。
   源文件是 OGG（倒计时两个是浮点 wav），用 `_tools/convert_audio.ps1` 统一转成 PCM wav。
 - **播放器**：用 NAudio 自己混音，不用 `System.Media.SoundPlayer`——它底层是 winmm 的

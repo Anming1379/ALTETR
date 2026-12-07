@@ -318,6 +318,68 @@ internal static partial class Program
         Assert(engine.SurgeLines >= 4, $"B2B 到 4 连应开始蓄 Surge（>= 4 行），实际 {engine.SurgeLines}");
     }
 
+    // ---------------------------------------------------------------- 顶出判定
+
+    private static void TestVersusLockOutDoesNotKill()
+    {
+        var engine = new GameEngine(VersusConfig(), 41);
+        engine.Update(1);
+
+        // 把方块锁在可见区之上（第 15/16 行），但避开生成区（3~6 列）。
+        engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 0, 15, false);
+        engine.DebugLock();
+
+        var events = engine.DrainEvents();
+        Assert(!events.Any(e => e.Kind == GameEventKind.GameOver),
+            "对战里「锁在可见区之上」不该判死（TETR.IO 默认关闭 Lock Out）");
+        Assert(engine.State == PlayState.Playing, "锁在可见区之上之后应该还能继续玩");
+        Assert(engine.CurrentPiece is not null, "应该正常生成下一个方块");
+    }
+
+    private static void TestVersusBlockOutKills()
+    {
+        var engine = new GameEngine(VersusConfig(), 42);
+        engine.Update(1);
+
+        // 把生成区堵死（3~6 列的第 20/21 行），并且这一手不消行。
+        for (var x = 3; x < 7; x++)
+        {
+            engine.Board[x, Board.VisibleTopRow] = PieceKind.T;
+            engine.Board[x, Board.VisibleTopRow + 1] = PieceKind.T;
+        }
+
+        engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 0, 15, false);
+        engine.DebugLock();
+
+        var events = engine.DrainEvents();
+        Assert(events.Any(e => e.Kind == GameEventKind.GameOver), "生成位被占且没消行应该判死");
+        Assert(engine.State == PlayState.Finished, "顶出后引擎应结束");
+    }
+
+    private static void TestVersusClutchAfterLineClear()
+    {
+        var engine = new GameEngine(VersusConfig(), 43);
+        engine.Update(1);
+
+        // 铺 4 行，只差最右一列；同时把生成区（3~6 列）堵死。
+        for (var row = Board.TotalRows - 4; row < Board.TotalRows; row++)
+        for (var x = 0; x < Board.Width - 1; x++)
+            engine.Board[x, row] = PieceKind.T;
+
+        for (var x = 3; x < 7; x++)
+        {
+            engine.Board[x, Board.VisibleTopRow] = PieceKind.T;
+            engine.Board[x, Board.VisibleTopRow + 1] = PieceKind.T;
+        }
+
+        DropVerticalI(engine);
+
+        var events = engine.DrainEvents();
+        Assert(!events.Any(e => e.Kind == GameEventKind.GameOver),
+            "消了行之后生成位被占应触发 Clutch Clear，而不是立刻判死");
+        Assert(engine.State == PlayState.Playing, "Clutch Clear 之后应继续对局");
+    }
+
     // ---------------------------------------------------------------- 对战流程
 
     private static void TestVersusMatchRounds()
@@ -402,29 +464,35 @@ internal static partial class Program
         Assert(engine.Lines > 0, $"Hard 的 AI 打了 90 秒至少该消掉几行，实际 {engine.Lines} 行");
     }
 
-    private static void TestBotHardBeatsEasy()
+    private static void TestBotLevelsDifferOnlyBySpeed()
     {
-        // 同一颗种子，只比难度：Hard 的自杀速度应该明显慢于 Easy。
-        static int Survive(int seed, BotLevel level)
+        // 三档用的是同一套决策，只有手速不同：同样时间里快的放得多、消得多。
+        static (int Pieces, int Lines, int Plans) Run(BotLevel level)
         {
-            var engine = new GameEngine(VersusConfig(), seed);
-            var bot = new VersusBot(engine, level, seed);
+            var engine = new GameEngine(VersusConfig(), 31);
+            var bot = new VersusBot(engine, level);
             engine.Update(1);
 
-            for (var i = 0; i < 120_000; i++)
+            for (var i = 0; i < 60_000; i++)
             {
                 bot.Update(1);
                 engine.Update(1);
                 engine.DrainEvents();
-                if (engine.State == PlayState.Finished) return engine.PiecesPlaced;
+                if (engine.State == PlayState.Finished) break;
             }
 
-            return int.MaxValue;
+            return (engine.PiecesPlaced, engine.Lines, bot.PlanCount);
         }
 
-        var hard = Survive(31, BotLevel.Hard);
-        var easy = Survive(31, BotLevel.Easy);
+        var easy = Run(BotLevel.Easy);
+        var normal = Run(BotLevel.Normal);
+        var hard = Run(BotLevel.Hard);
 
-        Assert(hard >= easy, $"Hard 应该不输给 Easy（hard={hard} easy={easy}）");
+        Assert(hard.Pieces > normal.Pieces, $"Hard 应该比 Normal 放得多（{hard.Pieces} vs {normal.Pieces}）");
+        Assert(normal.Pieces > easy.Pieces, $"Normal 应该比 Easy 放得多（{normal.Pieces} vs {easy.Pieces}）");
+        Assert(hard.Lines > easy.Lines, $"Hard 应该比 Easy 消得多（{hard.Lines} vs {easy.Lines}）");
+
+        // 三档都不能一上来就自己把自己玩死。
+        Assert(easy.Plans > 10 && hard.Plans > 50, "AI 应该一直在正常规划落点");
     }
 }

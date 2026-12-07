@@ -1,4 +1,4 @@
-using Altetr.Core;
+﻿using Altetr.Core;
 
 namespace Altetr.Tests;
 
@@ -15,6 +15,7 @@ internal static partial class Program
         Console.OutputEncoding = System.Text.Encoding.UTF8;
 
         if (args.Contains("demo")) return Demo.Run();
+        if (args.Contains("botbench")) return BotBench.Run();
 
         Section("踢墙表结构");
         TestKickTableShape();
@@ -93,13 +94,18 @@ internal static partial class Program
         TestVersusGarbageTopOut();
         TestVersusSurgeCharge();
 
+        Section("对战：顶出判定");
+        TestVersusLockOutDoesNotKill();
+        TestVersusBlockOutKills();
+        TestVersusClutchAfterLineClear();
+
         Section("对战：比赛流程");
         TestVersusMatchRounds();
 
         Section("对战：AI");
         TestBotPlaysWithinRules();
         TestBotClearsLines();
-        TestBotHardBeatsEasy();
+        TestBotLevelsDifferOnlyBySpeed();
 
         Section("引擎：Zen 撤销");
         TestUndoRedo();
