@@ -35,6 +35,7 @@ public partial class App : Application
         else if (e.Args.Contains("--smoke-versus")) RunSmoke(window, "versus");
         else if (e.Args.Contains("--smoke-versus-end")) RunSmoke(window, "versus-end");
         else if (e.Args.Contains("--smoke-versus-pick")) RunSmoke(window, "versus-pick");
+        else if (e.Args.Contains("--smoke-versus-win")) RunSmoke(window, "versus-win");
         else if (e.Args.Contains("--smoke-settings")) RunSmoke(window, "settings");
         else if (e.Args.Contains("--smoke-finish")) RunSmoke(window, "finish");
     }
@@ -101,6 +102,14 @@ public partial class App : Application
                 // 跳过倒计时，让两边真的开始落子，截图才看得出对战在跑
                 window.AdvanceVersusForSmoke(6000);
                 await Task.Delay(400);
+                break;
+
+            case "versus-win":
+                await Task.Delay(600);
+                window.StartVersusForSmoke(Altetr.Core.Ai.BotLevel.Easy);
+                await Task.Delay(600);
+                window.FinishVersusForSmoke(playerLoses: false);
+                await Task.Delay(700);
                 break;
 
             case "versus-pick":

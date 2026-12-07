@@ -83,7 +83,8 @@ dotnet run --project src/ALTETR.App -- --smoke-keys      # 改键链路（按下
 dotnet run --project src/ALTETR.App -- --smoke-hover     # 标题悬停态（变色 + 下划线 + 副标题换词）
 dotnet run --project src/ALTETR.App -- --smoke-versus-pick # AI 难度选择页
 dotnet run --project src/ALTETR.App -- --smoke-versus    # 对战开局（跑过倒计时，AI 已落子）
-dotnet run --project src/ALTETR.App -- --smoke-versus-end # 整场打到 0:7 的结算画面
+dotnet run --project src/ALTETR.App -- --smoke-versus-end # 整场打到 0:7（AI 赢）的结算画面
+dotnet run --project src/ALTETR.App -- --smoke-versus-win # 整场打到 7:0（玩家赢）的结算画面
 dotnet run --project src/ALTETR.App -- --smoke-countdown # 开局 3-2-1 倒计时
 dotnet run --project src/ALTETR.App -- --smoke-menu-early# 菜单入场动画中途
 ```

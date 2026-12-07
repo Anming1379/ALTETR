@@ -205,15 +205,16 @@ public partial class MainWindow : Window
     }
 
     /// <summary>自检用：用真实路径把整场比赛打到结束（让玩家连着吃垃圾顶出）。</summary>
-    internal void FinishVersusForSmoke()
+    internal void FinishVersusForSmoke(bool playerLoses = true)
     {
         if (_match is null) return;
 
         var now = _clock.ElapsedMilliseconds;
+        var loser = playerLoses ? _match.Player : _match.Ai;
 
         for (var guard = 0; guard < 40 && !_match.IsOver; guard++)
         {
-            _match.Player.ReceiveGarbage(20);
+            loser.ReceiveGarbage(20);
 
             for (var t = 0; t < 3000 && _match.Phase == MatchPhase.Round; t++)
             {
