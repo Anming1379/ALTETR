@@ -426,7 +426,7 @@
                     <!-- 比分：两行 pip 用同一个网格，左边标签各占一列，保证对齐 -->
                     <Grid HorizontalAlignment="Center" Margin="0,16,0,0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="28" />
+                            <ColumnDefinition Width="44" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
@@ -441,7 +441,7 @@
                                    Foreground="{StaticResource DimBrush}"
                                    HorizontalAlignment="Right"
                                    VerticalAlignment="Center"
-                                   Margin="0,0,10,0" />
+                                   Margin="0,0,12,0" />
                         <StackPanel x:Name="PlayerWinPips"
                                     Grid.Row="0" Grid.Column="1"
                                     Orientation="Horizontal"
@@ -454,13 +454,24 @@
                                    Foreground="{StaticResource DimBrush}"
                                    HorizontalAlignment="Right"
                                    VerticalAlignment="Center"
-                                   Margin="0,0,10,0" />
+                                   Margin="0,0,12,0" />
                         <StackPanel x:Name="AiWinPips"
                                     Grid.Row="1" Grid.Column="1"
                                     Orientation="Horizontal"
                                     VerticalAlignment="Center"
                                     Margin="0,7,0,0" />
                     </Grid>
+
+                    <!-- 打出去的伤害：+4 是我打给对面，-3 是对面打给我 -->
+                    <TextBlock x:Name="VsAttackText"
+                               HorizontalAlignment="Center"
+                               Margin="0,14,0,0"
+                               FontFamily="{x:Static local:AppFonts.Ui}"
+                               FontSize="16"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource AccentBrush}"
+                               Opacity="0"
+                               Typography.NumeralAlignment="Tabular" />
                 </StackPanel>
 
                 <Viewbox HorizontalAlignment="Center"

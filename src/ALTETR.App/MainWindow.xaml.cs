@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     private PiecePreviewView[] _vsNextPreviews = Array.Empty<PiecePreviewView>();
     private long _vsHintHideAtMs;
     private long _vsActionHideAtMs;
+    private long _vsAttackHideAtMs;
 
     /// <summary>对手（AI）那边的音效音量：听得见但不抢戏。</summary>
     private const float AiSoundVolume = 0.5f;
@@ -212,6 +213,10 @@ public partial class MainWindow : Window
         VsActionText.Text = text;
         VsActionBarScale.ScaleX = 1;
     }
+
+    /// <summary>自检用：让 AI 那边的场地边框亮一下红（垃圾落地的效果）。</summary>
+    internal void FlashGarbageForSmoke() =>
+        VsAiBoard.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 4000);
 
     /// <summary>自检用：冻住时钟，方便截图。</summary>
     internal void FreezeForSmoke() => _running = false;
@@ -580,6 +585,7 @@ public partial class MainWindow : Window
         GameRoot.Visibility = Visibility.Collapsed;
         VsResultPanel.Visibility = Visibility.Collapsed;
         VsBigHint.Opacity = 0;
+        VsAttackText.Opacity = 0;
         VsCenterPanel.Opacity = 1;
 
         Meteors.SetLevel(MeteorGameLevel);
@@ -835,9 +841,15 @@ public partial class MainWindow : Window
                 break;
 
             case GameEventKind.Garbage:
-                // 垃圾压下来：警告条重画 + 复用原版的硬降声（压低一点）。
+                // 垃圾压下来：警告条重画 + 场地边缘闪一下红 + 复用原版的硬降声。
                 (isPlayer ? VsPlayerGarbage : VsAiGarbage).InvalidateVisual();
+                board.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 320);
                 SoundPool.Play("hdrop", volume * 0.5f);
+                break;
+
+            case GameEventKind.Attack:
+                // 打出去的伤害直接标在中间的比分下面。
+                ShowVsAttack(gameEvent.Value, isPlayer, now, volume);
                 break;
         }
     }
@@ -898,6 +910,20 @@ public partial class MainWindow : Window
             Anim.Pop(_vsNextPreviews[i], 0.10, 170, i * 28);
     }
 
+    /// <summary>亮一下"这一手打出去 / 挨了多少行"，1 秒后淡出。</summary>
+    private void ShowVsAttack(int lines, bool isPlayer, long now, float volume)
+    {
+        if (lines <= 0) return;
+
+        VsAttackText.Text = isPlayer ? $"+{lines}" : $"-{lines}";
+        VsAttackText.Foreground = (Brush)FindResource(isPlayer ? "AccentBrush" : "DangerBrush");
+        VsAttackText.Opacity = 1;
+        _vsAttackHideAtMs = now + 1000;
+
+        Anim.RiseIn(VsAttackText, 8, 220);
+        Anim.Pop(VsAttackText, 0.18, 200);
+    }
+
     private void ShowVsHint(string text, long now, long durationMs)
     {
         VsBigHint.Text = text;
@@ -924,7 +950,15 @@ public partial class MainWindow : Window
 
         if (VsActionPanel.Opacity > 0)
         {
-            var actionRemaining = _vsActionHideAtMs - now;
+            if (VsAttackText.Opacity > 0)
+        {
+            var attackRemaining = _vsAttackHideAtMs - now;
+            VsAttackText.Opacity = attackRemaining <= 0
+                ? 0
+                : Math.Min(1, attackRemaining / 260.0);
+        }
+
+        var actionRemaining = _vsActionHideAtMs - now;
             VsActionPanel.Opacity = actionRemaining <= 0 ? 0 : Math.Min(1, actionRemaining / 260.0);
         }
     }

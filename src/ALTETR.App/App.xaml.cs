@@ -125,7 +125,13 @@ public partial class App : Application
                 await Task.Delay(60);
                 window.SimulateKey(System.Windows.Input.Key.S, down: false);
                 await Task.Delay(200);
-                await Task.Delay(500);
+
+                // 最后再打一次四消：截图里要能看到中间亮起的 "+伤害" 和敌方场地的红框
+                window.ForcePlayerClearForSmoke(4);
+                window.AdvanceVersusForSmoke(80);
+                window.FlashGarbageForSmoke();
+                window.FreezeForSmoke();
+                await Task.Delay(400);
                 break;
 
             case "versus-win":
