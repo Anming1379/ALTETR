@@ -95,6 +95,7 @@ internal static partial class Program
         TestVersusSurgeCharge();
 
         Section("对战：顶出判定");
+        TestVersusEventsSurviveAFrame();
         TestVersusLockOutDoesNotKill();
         TestVersusBlockOutKills();
         TestVersusClutchAfterLineClear();

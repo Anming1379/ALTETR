@@ -117,9 +117,9 @@ public sealed class VersusMatch
         Ai.Update(deltaMs);
 
         // 把两边的事件取出来：攻击互相转发，GameOver 判定这一局的胜负。
-        _playerEvents.Clear();
-        _aiEvents.Clear();
-
+        // 注意：这里**不能**每帧清空。界面是一个渲染帧一次把所有事件取走，
+        // 而引擎是 1ms 一步；如果每步都清，一帧里只有最后一次 Update 的事件能活下来，
+        // 音效 / 特效就会大面积丢失（表现就是"消行没声音、AI 那边几乎没有音"）。
         var playerOver = RouteEvents(Player, Ai, _playerEvents);
         var aiOver = RouteEvents(Ai, Player, _aiEvents);
 
@@ -181,6 +181,10 @@ public sealed class VersusMatch
 
     private void StartNextRound()
     {
+        // 上一回合没被界面取走的事件在这里丢掉，避免跨回合堆积。
+        _playerEvents.Clear();
+        _aiEvents.Clear();
+
         RoundNo++;
         Player.Reset();
         Ai.Reset();

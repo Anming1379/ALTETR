@@ -37,7 +37,6 @@ public static class SoundPool
         ["win"] = 1,
         ["countdown"] = 2,
         ["go"] = 1,
-        ["garbage"] = 3,
     };
 
     private static readonly Dictionary<string, float[]> Samples = new();

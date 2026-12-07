@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace Altetr.Core.Ai;
 
@@ -43,7 +43,8 @@ public sealed class VersusBot
     private bool _planned;
     private Rotation _targetRotation;
     private int _targetX;
-    private int _turnAttempts;
+    private ActivePiece? _lastSeen;
+    private int _noProgress;
 
     /// <summary>下一次操作前的等待（毫秒）。</summary>
     private int _actionRemaining;
@@ -61,23 +62,28 @@ public sealed class VersusBot
     /// <summary>上一次决策的目标（测试用）。</summary>
     public (Rotation Rotation, int X) LastPlan { get; private set; }
 
-    /// <summary>开局到第一次按键等多久。</summary>
+    /// <summary>开局到第一次按键等多久（会被重力上限压住，见下面的 Delay）。</summary>
     public int ThinkMs => _level switch
     {
-        BotLevel.Easy => 520,
-        BotLevel.Normal => 220,
-        BotLevel.Hard => 70,
-        _ => 220,
+        BotLevel.Easy => 850,
+        BotLevel.Normal => 300,
+        BotLevel.Hard => 90,
+        _ => 300,
     };
 
     /// <summary>两次按键之间的间隔。</summary>
     public int ActionMs => _level switch
     {
-        BotLevel.Easy => 120,
-        BotLevel.Normal => 60,
-        BotLevel.Hard => 22,
-        _ => 60,
+        BotLevel.Easy => 220,
+        BotLevel.Normal => 70,
+        BotLevel.Hard => 26,
+        _ => 70,
     };
+
+    // 真实等待时间：再慢也不能慢过重力。否则方块在它还没想完／没走完的时候就掉下去锁住了，
+    // 会出现"AI 把自己玩死"。重力越快，它就自动跟着快。
+    private int ThinkDelay => Math.Max(40, Math.Min(ThinkMs, _engine.Config.GravityMsPerCell));
+    private int ActionDelay => Math.Max(14, Math.Min(ActionMs, _engine.Config.GravityMsPerCell / 3));
 
     public void Update(int deltaMs)
     {
@@ -97,14 +103,14 @@ public sealed class VersusBot
         if (!_planned || _plannedFor != _engine.PiecesPlaced)
         {
             Plan();
-            _actionRemaining = ThinkMs;
+            _actionRemaining = ThinkDelay;
             return;
         }
 
         _actionRemaining -= deltaMs;
         if (_actionRemaining > 0) return;
 
-        _actionRemaining = ActionMs;
+        _actionRemaining = ActionDelay;
         Act();
     }
 
@@ -137,7 +143,8 @@ public sealed class VersusBot
         _targetX = best.X;
         _planned = true;
         _plannedFor = _engine.PiecesPlaced;
-        _turnAttempts = 0;
+        _lastSeen = null;
+        _noProgress = 0;
         PlanCount++;
         LastPlan = (best.Rotation, best.X);
     }
@@ -329,46 +336,73 @@ public sealed class VersusBot
 
         var current = piece.Value;
 
+        // 连续几次操作都没让方块动一下，就别磨了，直接砸下去。
+        if (current == _lastSeen)
+        {
+            _noProgress++;
+            if (_noProgress >= 4)
+            {
+                Tap(GameAction.HardDrop);
+                Finish();
+                return;
+            }
+        }
+        else
+        {
+            _noProgress = 0;
+        }
+
+        _lastSeen = current;
+
         if (current.Rotation != _targetRotation)
         {
-            // 先顺时针；转不动就换逆时针；都转不动就硬降收工，别卡死。
-            var before = current.Rotation;
-            _engine.Press(GameAction.RotateCW);
-            if (_engine.CurrentPiece?.Rotation == before)
+            // 转身算一个动作：朝近的方向一口气转到位（真人也是抖一下就转好了）。
+            var steps = ((int)_targetRotation - (int)current.Rotation + 4) % 4;
+            var action = steps <= 2 ? GameAction.RotateCW : GameAction.RotateCCW;
+            var tries = steps <= 2 ? steps : 4 - steps;
+
+            for (var i = 0; i < tries; i++)
             {
-                _engine.Press(GameAction.RotateCCW);
+                var before = _engine.CurrentPiece?.Rotation ?? current.Rotation;
+                Tap(action);
+
+                // 踢墙也转不动的话，换个方向再来一次。
                 if (_engine.CurrentPiece?.Rotation == before)
                 {
-                    _engine.Press(GameAction.HardDrop);
-                    Finish();
-                    return;
+                    Tap(action == GameAction.RotateCW ? GameAction.RotateCCW : GameAction.RotateCW);
+                    break;
                 }
             }
 
-            _turnAttempts++;
-            if (_turnAttempts > 8)
+            if (_engine.CurrentPiece?.Rotation != _targetRotation)
             {
-                _engine.Press(GameAction.HardDrop);
+                // 实在转不过去就直接砸下去，别卡在半空。
+                Tap(GameAction.HardDrop);
                 Finish();
             }
 
             return;
         }
 
-        if (current.X < _targetX)
+        if (current.X != _targetX)
         {
-            _engine.Press(GameAction.MoveRight);
+            Tap(current.X < _targetX ? GameAction.MoveRight : GameAction.MoveLeft);
             return;
         }
 
-        if (current.X > _targetX)
-        {
-            _engine.Press(GameAction.MoveLeft);
-            return;
-        }
-
-        _engine.Press(GameAction.HardDrop);
+        Tap(GameAction.HardDrop);
         Finish();
+    }
+
+    /// <summary>
+    /// 轻点一下：按下再松开。
+    /// 只调用 <c>Press</c> 不松开的话，引擎会认为方向键一直按着，
+    /// DAS 计时器每次都被重置，方块就一格都走不动了（AI 会原地卡死）。
+    /// </summary>
+    private void Tap(GameAction action)
+    {
+        _engine.Press(action);
+        _engine.Release(action);
     }
 
     private void Finish()

@@ -336,6 +336,34 @@ internal static partial class Program
         Assert(engine.CurrentPiece is not null, "应该正常生成下一个方块");
     }
 
+    private static void TestVersusEventsSurviveAFrame()
+    {
+        // 回归：引擎是 1ms 一步、界面一帧取一次事件。
+        // 如果比赛流程每步都清空事件列表，一帧里只有最后一步的事件能活着出去，
+        // 表现就是"消行没声音、AI 那边几乎没有音效"。
+        var match = new VersusMatch(VersusConfig(), VersusConfig(), 7);
+
+        for (var i = 0; i < 4; i++) match.Update(1);
+
+        for (var row = Board.TotalRows - 4; row < Board.TotalRows; row++)
+        for (var x = 0; x < Board.Width - 1; x++)
+            match.Player.Board[x, row] = PieceKind.T;
+
+        match.Player.DebugPlace(PieceKind.I, Rotation.R, Board.Width - 3, Board.TotalRows - 4);
+        match.Player.DebugForceLock();
+
+        // 模拟一整个渲染帧（16ms）后才去取事件。
+        match.Update(16);
+
+        var events = match.DrainPlayerEvents();
+        var lockEvent = events.FirstOrDefault(e => e.Kind == GameEventKind.Lock);
+
+        Assert(lockEvent.Lock is not null, $"一帧之后必须还能取到锁定事件，实际拿到 {events.Length} 个事件");
+        Assert(lockEvent.Lock!.Lines == 4, $"应该是四消，实际 {lockEvent.Lock.Lines} 行");
+        Assert(events.Any(e => e.Kind == GameEventKind.Attack),
+            "四消之后应该还有一条把垃圾送给对手的攻击事件");
+    }
+
     private static void TestVersusBlockOutKills()
     {
         var engine = new GameEngine(VersusConfig(), 42);

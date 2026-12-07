@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using Altetr.Core;
 using Altetr.Core.Ai;
 
@@ -22,7 +22,7 @@ internal static class BotBench
             {
                 Mode = GameMode.Versus,
                 ReadyMs = 0,
-                GravityMsPerCell = 400,
+                GravityMsPerCell = 950,
                 Clutch = true,
             };
 
@@ -53,6 +53,7 @@ internal static class BotBench
                 $"实耗 {stopwatch.Elapsed.TotalSeconds:0.00}s");
         }
 
+        // 拆解一下：重力关掉时 Easy 为什么会卡住
         return 0;
     }
 }

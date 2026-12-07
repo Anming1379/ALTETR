@@ -46,7 +46,7 @@ public partial class MainWindow : Window
     private long _vsActionHideAtMs;
 
     /// <summary>对手（AI）那边的音效音量：听得见但不抢戏。</summary>
-    private const float AiSoundVolume = 0.3f;
+    private const float AiSoundVolume = 0.5f;
 
     private GameEngine? _engine;
     private GameMode _mode = GameMode.FortyLines;
@@ -183,6 +183,24 @@ public partial class MainWindow : Window
         _match.Player.Press(GameAction.HardDrop);
     }
 
+    /// <summary>自检用：让玩家真的消一次行，验证消行音效有没有触发。</summary>
+    internal void ForcePlayerClearForSmoke(int rows)
+    {
+        if (_match is null) return;
+
+        var engine = _match.Player;
+        for (var row = Altetr.Core.Board.TotalRows - rows; row < Altetr.Core.Board.TotalRows; row++)
+        for (var x = 0; x < Altetr.Core.Board.Width - 1; x++)
+            engine.Board[x, row] = PieceKind.T;
+
+        for (var row = Altetr.Core.Board.TotalRows - rows; row < Altetr.Core.Board.TotalRows; row++)
+            engine.Board[Altetr.Core.Board.Width - 1, row] = PieceKind.I;
+
+        // 手动把这一手当作"刚锁定的方块"，让引擎结算（会发出 Lock 事件）。
+        engine.DebugPlace(PieceKind.I, Rotation.Zero, 0, 0);
+        engine.DebugForceLock();
+    }
+
     /// <summary>自检用：亮一下动作文字，看左栏那根下划线。</summary>
     internal void ShowVersusActionForSmoke(string text)
     {
@@ -197,6 +215,14 @@ public partial class MainWindow : Window
 
     /// <summary>自检用：冻住时钟，方便截图。</summary>
     internal void FreezeForSmoke() => _running = false;
+
+    internal string SoundProbe()
+    {
+        var names = new[] { "move", "rotate", "spin", "soft", "hdrop", "hold", "lose",
+            "clear_line", "clear_tetris", "clear_btb", "win", "countdown", "go", "garbage" };
+        var parts = names.Select(n => $"{n}={SoundPool.PlayCount(n)}");
+        return "snd=" + string.Join(",", parts);
+    }
 
     internal string EscapeProbe()
     {
@@ -498,8 +524,8 @@ public partial class MainWindow : Window
     {
         Mode = GameMode.Versus,
         RequiredLines = int.MaxValue,
-        // 对战用固定重力（约 Engaging 档），比 Zen 的默认值快，不然节奏拖沓。
-        GravityMsPerCell = 400,
+        // 重力直接用单人 40L 的设置：两边手感完全一致，不会"换个模式像换了个游戏"。
+        GravityMsPerCell = _settings.FortyLinesGravityMs,
         LockDelayMs = _settings.LockDelayMs,
         MaxLockResets = _settings.MaxLockResets,
         DasMs = _settings.DasMs,
@@ -536,7 +562,7 @@ public partial class MainWindow : Window
         VsPlayerGarbage.Engine = _match.Player;
         VsAiGarbage.Engine = _match.Ai;
 
-        _vsNextPreviews = new[] { VsNext1, VsNext2, VsNext3 };
+        _vsNextPreviews = new[] { VsNext1, VsNext2, VsNext3, VsNext4, VsNext5 };
 
         _running = true;
         _lastFrameMs = _clock.ElapsedMilliseconds;
@@ -756,6 +782,8 @@ public partial class MainWindow : Window
         switch (gameEvent.Kind)
         {
             case GameEventKind.Started:
+                // 两边引擎都会发 Started，只让玩家这边播一次，否则 GO 会响两下。
+                if (!isPlayer) break;
                 _countdownShown = 0;
                 ShowVsHint("GO", now, 480);
                 SoundPool.Play("go");
@@ -798,14 +826,9 @@ public partial class MainWindow : Window
                 break;
 
             case GameEventKind.Garbage:
-                // 垃圾压下来：警告条闪一下 + 一声闷响。
+                // 垃圾压下来：警告条重画 + 复用原版的硬降声（压低一点）。
                 (isPlayer ? VsPlayerGarbage : VsAiGarbage).InvalidateVisual();
-                SoundPool.Play("garbage", isPlayer ? 0.85f : AiSoundVolume * 0.85f);
-                break;
-
-            case GameEventKind.Attack:
-                // 送出去的垃圾：轻轻的"甩出去"声，别和落下的闷响混在一起。
-                SoundPool.Play("garbage", isPlayer ? 0.35f : AiSoundVolume * 0.35f);
+                SoundPool.Play("hdrop", volume * 0.5f);
                 break;
         }
     }
@@ -929,6 +952,8 @@ public partial class MainWindow : Window
         VsScoreText.Text = _match.Player.Score.ToString();
         VsAiLinesText.Text = _match.Ai.Lines.ToString();
         VsAiPpsText.Text = _match.Ai.Pps.ToString("0.00");
+        VsPpsText.Text = _match.Player.Pps.ToString("0.00");
+        VsPiecesText.Text = _match.Player.PiecesPlaced.ToString();
         VsAiIncomingText.Text = _match.Ai.PendingGarbage.ToString();
         VsRoundText.Text = $"ROUND {_match.RoundNo}";
 

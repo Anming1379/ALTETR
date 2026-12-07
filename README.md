@@ -145,9 +145,10 @@ installer\build.ps1 -Version 0.2.0
 | 回合节奏 | 一回合结束有 1.8 秒的中场结算页（回合号 / 谁赢 / 当前比分），然后下一回合重新 3-2-1-GO |
 | 顶出判定 | **只有 Block Out 判负**（生成位被占且这一手没消行）；锁在可见区之上不判死——TETR.IO 默认关闭 Lock Out |
 | Clutch Clear | 消了行之后如果生成位被占，下一个方块会被顶到堆叠上方继续打（每帧只对"刚消过行"生效） |
-| 界面 | 和单人同一套骨架：上 HOLD/NEXT、中动作文字（带 2px 下划线）、下 SCORE/LINES/TIME；中间一列放回合号、比分 pip、大提示和中场/最终结算页 |
+| 界面 | **整块从单人复制过来**：左栏 = HOLD（上）/ 动作文字（中，带 2px 下划线）/ SCORE·LINES·TIME（下）；垃圾条夹在左栏和场地之间；右栏 = NEXT × 5（上）/ PPS·PIECES（下）。AI 那边是镜像的一套。中间一列放回合号、双方比分 pip、大提示和中场 / 最终结算页 |
+| 重力 | 直接用单人 40L 设置里的重力，两边一致，不会"换个模式像换了个游戏" |
 | 窗口 | 进对战时窗口会自己长大，长完之后重新摆回屏幕正中 |
-| 音效 | 对手（AI）那边的落子与消行按 **30% 音量**播放，和玩家自己区分开；垃圾落下 / 送出各有闷响 |
+| 音效 | 对手（AI）那边的落子与消行按 **50% 音量**播放，和玩家自己区分开；垃圾落下 / 送出各有闷响 |
 
 **AI 怎么下**（`Core/Ai/VersusBot.cs`）：枚举"每个旋转态 × 每一列"的所有落点，拿场地副本试摆一次，
 用一套线性评价函数打分，选分最高的落点；顺便还会比较"先 Hold 换一手"会不会更好，会就换。
@@ -166,9 +167,12 @@ installer\build.ps1 -Version 0.2.0
 
 | 难度 | 思考时长 | 按键间隔 | 3 分钟能消（实测） |
 |---|---|---|---|
-| EASY | 520 ms | 120 ms | 61 行 / 0.89 PPS |
-| NORMAL | 220 ms | 60 ms | 137 行 / 1.96 PPS |
-| HARD | 70 ms | 22 ms | 483 行 / 6.76 PPS |
+| EASY | 850 ms | 220 ms | 45 行 / 0.64 PPS |
+| NORMAL | 300 ms | 70 ms | 135 行 / 1.92 PPS |
+| HARD | 90 ms | 26 ms | 418 行 / 5.82 PPS |
+
+思考与按键时间都会被**重力**压住（`think ≤ 重力`、`action ≤ 重力/3`）：重力调得再快，
+AI 也不会因为"还没想完方块就掉下去了"把自己玩死。
 
 表格里的数字可以用基准命令自己跑：`dotnet run --project src/ALTETR.Tests -- botbench`。
 
@@ -237,9 +241,9 @@ assets/               字体与音效（构建时链接到输出目录）
 - **Zen 顶出**：不做 Clutch，生成位被占或整块锁在可见区之上时立刻清场（显示 RESET）并继续。
 - **倒计时输入**：Ready 阶段按住的左右/软降会先记下来，进入 Playing 的那一帧再真正生效，
   所以看到 GO 之前按住方向键不会白按。
-- **音效**：共 14 个（`move / rotate / spin / soft / hdrop / hold / lose / clear_line /
-  clear_tetris / clear_btb / win / countdown / go / garbage`）。`garbage` 是给对战用的闷响
-  （用 `ffmpeg` 合成的低频正弦 + 噪声瞬态），播放时支持独立音量：对手那边的声音固定 30%。
+- **音效**：共 13 个（`move / rotate / spin / soft / hdrop / hold / lose / clear_line /
+  clear_tetris / clear_btb / win / countdown / go`），全部来自原始素材，没有自己合成的东西。
+  播放支持独立音量：对战里对手那边的声音固定 50%，垃圾压下来复用 `hdrop`。
 - **音效细节**：`clear_tetris` 同时用于四消和特殊消行（Spin），普通消行用 `clear_line`，
   40L 通关用 `win`；开局倒数每个数字响一次 `countdown`，显示 GO 的瞬间响 `go`。
   源文件是 OGG（倒计时两个是浮点 wav），用 `_tools/convert_audio.ps1` 统一转成 PCM wav。

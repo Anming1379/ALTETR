@@ -1115,6 +1115,13 @@ public sealed class GameEngine
     // ================================================================ 测试钩子
     // 仅用于控制台断言：直接摆方块、移动、锁定，绕开输入层。
 
+    /// <summary>自检用：把当前方块摆到指定位置（不触发踢墙/碰撞检查）。</summary>
+    public void DebugPlace(PieceKind kind, Rotation rotation, int x, int y) =>
+        DebugSetPiece(kind, rotation, x, y, false);
+
+    /// <summary>自检用：立刻锁定当前方块，走完整的消行 / 事件结算。</summary>
+    public void DebugForceLock() => LockPiece();
+
     internal void DebugSetPiece(PieceKind kind, Rotation rotation, int x, int y, bool lastActionWasRotation)
     {
         _piece = new ActivePiece(kind, rotation, x, y);

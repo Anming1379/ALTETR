@@ -105,7 +105,26 @@ public partial class App : Application
                 window.AdvanceVersusForSmoke(6000);
                 // 塞点待落垃圾：玩家 5 行（黄色预警）、AI 11 行（触发 Windup）
                 window.QueueGarbageForSmoke(5, 11);
+                window.ForcePlayerClearForSmoke(4);
+                window.AdvanceVersusForSmoke(60);
                 window.ShowVersusActionForSmoke("B2B TETRIS");
+                // 模拟玩家操作，验证对战中"移动 / 旋转 / 硬降"的音效真的会响
+                for (var i = 0; i < 3; i++)
+                {
+                    window.SimulateKey(System.Windows.Input.Key.D, down: true);
+                    await Task.Delay(40);
+                    window.SimulateKey(System.Windows.Input.Key.D, down: false);
+                    await Task.Delay(40);
+                }
+
+                window.SimulateKey(System.Windows.Input.Key.Up, down: true);
+                await Task.Delay(40);
+                window.SimulateKey(System.Windows.Input.Key.Up, down: false);
+                await Task.Delay(120);
+                window.SimulateKey(System.Windows.Input.Key.S, down: true);
+                await Task.Delay(60);
+                window.SimulateKey(System.Windows.Input.Key.S, down: false);
+                await Task.Delay(200);
                 await Task.Delay(500);
                 break;
 
@@ -259,6 +278,7 @@ public partial class App : Application
                 $"{window.TitleHoverProbe()}\n" +
                 $"{window.VersusProbe()}\n" +
                 $"{window.EscapeProbe()}\n" +
+                $"{window.SoundProbe()}\n" +
                 $"texts={window.DumpVisibleText()}\n");
 
             Shutdown(0);
