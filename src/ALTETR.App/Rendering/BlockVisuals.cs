@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Media;
 using Altetr.Core;
 
@@ -43,7 +43,12 @@ public static class BlockVisuals
         pair => pair.Key,
         pair => Darken(pair.Value, 0.26));
 
-    private readonly record struct Key(PieceKind Kind, int QuarterPixels, int ScaleKey, bool Ghost, BlockEdges Edges);
+    /// <summary>垃圾行用的灰（Catppuccin surface2 + 压暗描边），和七种彩色方块区分开。</summary>
+    private static readonly Color GarbageFill = Hex("#585b70");
+    private static readonly Color GarbageEdge = Darken(Hex("#585b70"), 0.20);
+
+    private readonly record struct Key(
+        PieceKind Kind, int QuarterPixels, int ScaleKey, bool Ghost, BlockEdges Edges, bool Garbage = false);
 
     /// <summary>当前控件的 DPI 缩放。描边宽度按物理像素算，才能和网格线严丝合缝。</summary>
     private static double _pixelScale = 1;
@@ -82,12 +87,13 @@ public static class BlockVisuals
     }
 
     /// <summary>第一遍：铺填充。没有描边的那几条边会多铺半像素，消掉抗锯齿接缝。</summary>
-    public static void DrawFill(DrawingContext dc, PieceKind kind, double x, double y, double size, BlockEdges edges)
+    public static void DrawFill(
+        DrawingContext dc, PieceKind kind, double x, double y, double size, BlockEdges edges, bool garbage = false)
     {
-        var key = new Key(kind, (int)Math.Round(size * 4), (int)Math.Round(_pixelScale * 100), false, edges);
+        var key = new Key(kind, (int)Math.Round(size * 4), (int)Math.Round(_pixelScale * 100), false, edges, garbage);
         if (!FillCache.TryGetValue(key, out var drawing))
         {
-            drawing = CreateFill(kind, key.QuarterPixels / 4.0, edges);
+            drawing = CreateFill(key.QuarterPixels / 4.0, edges, garbage ? GarbageFill : Fill[kind]);
             FillCache[key] = drawing;
         }
 
@@ -104,14 +110,18 @@ public static class BlockVisuals
         double y,
         double size,
         bool ghost,
-        BlockEdges edges)
+        BlockEdges edges,
+        bool garbage = false)
     {
         if (edges == BlockEdges.None) return;
 
-        var key = new Key(kind, (int)Math.Round(size * 4), (int)Math.Round(_pixelScale * 100), ghost, edges);
+        var key = new Key(kind, (int)Math.Round(size * 4), (int)Math.Round(_pixelScale * 100), ghost, edges, garbage);
         if (!OutlineCache.TryGetValue(key, out var drawing))
         {
-            drawing = CreateOutline(kind, key.QuarterPixels / 4.0, ghost, edges);
+            drawing = CreateOutline(
+                key.QuarterPixels / 4.0, ghost, edges,
+                garbage ? GarbageFill : Fill[kind],
+                garbage ? GarbageEdge : Edge[kind]);
             OutlineCache[key] = drawing;
         }
 
@@ -120,12 +130,12 @@ public static class BlockVisuals
         dc.Pop();
     }
 
-    private static DrawingGroup CreateFill(PieceKind kind, double size, BlockEdges edges)
+    private static DrawingGroup CreateFill(double size, BlockEdges edges, Color fill)
     {
         var group = new DrawingGroup();
         using (var dc = group.Open())
         {
-            var body = new SolidColorBrush(Fill[kind]);
+            var body = new SolidColorBrush(fill);
             body.Freeze();
 
             // 没有描边的那几条边向外多铺半像素，和邻居重叠，消掉抗锯齿接缝。
@@ -141,9 +151,9 @@ public static class BlockVisuals
         return group;
     }
 
-    private static DrawingGroup CreateOutline(PieceKind kind, double size, bool ghost, BlockEdges edges)
+    private static DrawingGroup CreateOutline(
+        double size, bool ghost, BlockEdges edges, Color fill, Color edge)
     {
-        var fill = Fill[kind];
         var group = new DrawingGroup();
 
         using (var dc = group.Open())
@@ -151,7 +161,7 @@ public static class BlockVisuals
             // 1 个物理像素的线宽（DIP）。这样在任何缩放下都是清晰的 1px，且与网格线重合。
             var hair = 1.0 / _pixelScale;
             var thickness = ghost ? hair * 2 : hair;
-            var color = ghost ? Color.FromArgb(150, fill.R, fill.G, fill.B) : Edge[kind];
+            var color = ghost ? Color.FromArgb(150, fill.R, fill.G, fill.B) : edge;
             var pen = new Pen(new SolidColorBrush(color), thickness)
             {
                 StartLineCap = PenLineCap.Square,

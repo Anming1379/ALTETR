@@ -1,4 +1,4 @@
-namespace Altetr.Core;
+﻿namespace Altetr.Core;
 
 /// <summary>当前方块：种类 + 旋转态 + 包围盒左上角在场地中的位置（行号向下增长）。</summary>
 public readonly record struct ActivePiece(PieceKind Kind, Rotation Rotation, int X, int Y)
@@ -53,6 +53,13 @@ public sealed class GameEngine
     private readonly List<GameSnapshot> _undoStack = new();
     private readonly List<GameSnapshot> _redoStack = new();
 
+    // ---- 对战：垃圾行 ----
+    private readonly GarbageQueue _garbage;
+    private readonly Random _garbageRandom;
+
+    /// <summary>B2B Charging 攒下来的 Surge 行数，链一断就一次性砸出去。</summary>
+    private int _surge;
+
     // ---- 出块与持有 ----
     private PieceKind? _hold;
     private bool _holdUsed;
@@ -98,6 +105,8 @@ public sealed class GameEngine
         _config = config;
         Seed = seed;
         _bag = new SevenBag(seed);
+        _garbage = new GarbageQueue(config.GarbageDelayMs);
+        _garbageRandom = new Random(seed * 31 + 7);
         Reset();
     }
 
@@ -143,6 +152,27 @@ public sealed class GameEngine
     public double Pps => _elapsedMs > 0 ? _piecesPlaced / (_elapsedMs / 1000.0) : 0;
 
     public int ClutchCount => _clutchCount;
+
+    /// <summary>待落垃圾行数（界面用它画警告条）。</summary>
+    public int PendingGarbage => _garbage.Pending;
+
+    /// <summary>垃圾多到危险了。</summary>
+    public bool GarbageIsDanger => _garbage.IsDanger;
+
+    /// <summary>B2B Charging 攒着的 Surge 行数。</summary>
+    public int SurgeLines => _surge;
+
+    /// <summary>待落垃圾的分段（界面画警告条用）。</summary>
+    public int[] PendingGarbageSegments => _garbage.Segments;
+
+    /// <summary>待落垃圾的倒计时进度：1 = 刚收到，0 = 马上落下。</summary>
+    public double GarbageTimerFraction => _garbage.TimerFraction;
+
+    /// <summary>还在 Windup 里（大攻击一段一段落）。</summary>
+    public bool GarbageIsWindup => _garbage.IsWindup;
+
+    /// <summary>前 14 个方块期间属于 Opener Phase，抵消翻倍。</summary>
+    public bool InOpenerPhase => _piecesPlaced < Attack.OpenerPieces;
 
     public LockResult? LastLock => _lastLock;
 
@@ -352,6 +382,8 @@ public sealed class GameEngine
         _undoStack.Clear();
         _redoStack.Clear();
         _pendingPresses.Clear();
+        _garbage.Clear();
+        _surge = 0;
 
         SpawnNext();
         Emit(GameEventKind.Ready);
@@ -384,10 +416,24 @@ public sealed class GameEngine
         if (_state != PlayState.Playing) return;
 
         _elapsedMs += deltaMs;
+
+        if (_config.Mode == GameMode.Versus)
+        {
+            var incoming = _garbage.Update(deltaMs);
+            if (incoming > 0)
+            {
+                ApplyGarbage(incoming);
+                if (_state != PlayState.Playing) return;
+            }
+        }
+
         UpdateHorizontal(deltaMs);
         UpdateFall(deltaMs);
         UpdateLock(deltaMs);
     }
+
+    /// <summary>对手送来垃圾行。先入队，延迟到了才真的压下来。</summary>
+    public void ReceiveGarbage(int lines) => _garbage.Send(lines);
 
     /// <summary>取走并清空待处理事件。</summary>
     public GameEvent[] DrainEvents()
@@ -747,6 +793,17 @@ public sealed class GameEngine
 
         var fullRows = _board.FindFullRows();
         var lines = fullRows.Count;
+
+        // 统计这次消掉的行里有几行是垃圾（Garbage Special Bonus 用）。
+        var clearedGarbageRows = 0;
+        foreach (var row in fullRows)
+        for (var x = 0; x < Board.Width; x++)
+        {
+            if (!_board.IsGarbage(x, row)) continue;
+            clearedGarbageRows++;
+            break;
+        }
+
         if (lines > 0) _board.ClearRows(fullRows);
         var allClear = _board.IsEmpty;
 
@@ -757,6 +814,8 @@ public sealed class GameEngine
         _lastLock = result;
 
         Emit(GameEventKind.Lock, result);
+
+        if (_config.Mode == GameMode.Versus) ResolveAttack(result, clearedGarbageRows);
 
         // 40L：达到目标行数即结束，不再生成新块。
         if (_config.Mode == GameMode.FortyLines && _lines >= _config.RequiredLines)
@@ -784,6 +843,62 @@ public sealed class GameEngine
         _lastActionWasRotation = false;
         _lockResets = 0;
         SpawnNext();
+    }
+
+    /// <summary>
+    /// 把这次消行发出的攻击先抵消待落垃圾，剩下的送到对手那里。
+    /// 顺带处理 B2B Charging 的蓄力与释放。
+    /// </summary>
+    private void ResolveAttack(LockResult result, int clearedGarbageRows)
+    {
+        var attack = Attack.For(result, clearedGarbageRows);
+
+        if (result.Difficult)
+        {
+            // B2B 到 4 连开始蓄 Surge，等级越高攒得越多。
+            if (result.B2b >= Attack.SurgeStartB2b) _surge = Math.Max(_surge, result.B2b);
+        }
+        else if (result.Lines > 0 && _surge > 0)
+        {
+            // 链断了：攒的全砸出去。
+            attack += _surge;
+            _surge = 0;
+        }
+
+        if (attack <= 0) return;
+
+        // Opener Phase：前 14 个方块期间抵消翻倍。
+        var cancelPower = InOpenerPhase ? attack * 2 : attack;
+        var cancelled = _garbage.Cancel(cancelPower);
+
+        var sent = attack - Math.Min(cancelled, attack);
+        if (sent > 0) Emit(GameEventKind.Attack, result, sent);
+    }
+
+    /// <summary>垃圾真的压下来：整垛上移，当前方块跟着上移；顶不上去就判负。</summary>
+    private void ApplyGarbage(int lines)
+    {
+        if (lines <= 0) return;
+
+        _board.AddGarbage(lines, GarbageQueue.HolesFor(lines, _garbageRandom));
+
+        if (_piece is { } piece)
+        {
+            var lifted = piece.Moved(0, -lines);
+            if (lifted.Y < 0 || Collides(piece.Kind, piece.Rotation, lifted.X, lifted.Y))
+            {
+                _piece = null;
+                _pieceId++;
+                _state = PlayState.Finished;
+                Emit(GameEventKind.Garbage, value: lines);
+                Emit(GameEventKind.GameOver);
+                return;
+            }
+
+            _piece = lifted;
+        }
+
+        Emit(GameEventKind.Garbage, value: lines);
     }
 
     private void RecordUndo()
@@ -1012,4 +1127,7 @@ public sealed class GameEngine
     }
 
     internal int DebugPiecesPlaced => _piecesPlaced;
+
+    /// <summary>跳过 Opener Phase（测试里用，免得每个用例都要先摆 14 个方块）。</summary>
+    internal void DebugSkipOpener() => _piecesPlaced = Attack.OpenerPieces;
 }

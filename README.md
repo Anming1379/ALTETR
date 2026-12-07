@@ -1,6 +1,6 @@
-# ALTETR
+﻿# ALTETR
 
-仿 TETR.IO 的离线俄罗斯方块（C# / .NET 10 / WPF），目前包含 **40 Lines** 与 **Zen** 两个模式。
+仿 TETR.IO 的离线俄罗斯方块（C# / .NET 10 / WPF），包含 **40 Lines**、**Zen** 与 **VS AI**（对战 AI）三个模式。
 
 ## 环境
 
@@ -81,6 +81,9 @@ dotnet run --project src/ALTETR.App -- --smoke-cells     # 每格描边模式
 dotnet run --project src/ALTETR.App -- --smoke-about     # 关于面板
 dotnet run --project src/ALTETR.App -- --smoke-keys      # 改键链路（按下 Q 后 MoveLeft=Q，菜单提示隐藏）
 dotnet run --project src/ALTETR.App -- --smoke-hover     # 标题悬停态（变色 + 下划线 + 副标题换词）
+dotnet run --project src/ALTETR.App -- --smoke-versus-pick # AI 难度选择页
+dotnet run --project src/ALTETR.App -- --smoke-versus    # 对战开局（跑过倒计时，AI 已落子）
+dotnet run --project src/ALTETR.App -- --smoke-versus-end # 整场打到 0:7 的结算画面
 dotnet run --project src/ALTETR.App -- --smoke-countdown # 开局 3-2-1 倒计时
 dotnet run --project src/ALTETR.App -- --smoke-menu-early# 菜单入场动画中途
 ```
@@ -107,12 +110,46 @@ installer\build.ps1 -Version 0.2.0
 | 撤销 / 重做（仅 Zen） | Ctrl+Z / Ctrl+Y |
 | 返回菜单 | 按住 Esc 满 1 秒（防误触） |
 | 打开设置 | 菜单中按 O 或点 SETTINGS |
+| 对战重开 | R（带着当前难度重开整场） |
 
 键位可以在设置页的 **CONTROLS / 按键** 分组里逐个重绑：点一下右侧的键名按钮，整个设置页
 进入"按任意键"状态（这时按 Esc 取消），按下想要的新键就写进存档。**一个键只能绑一个动作**——
 如果选中的键已经被别的动作占用，两个动作的键会自动对调，不会出现"某个动作突然没键可用"。
 改过任意一个键之后，主菜单底部那句默认键位提示会自动隐藏（它已经不准确了），
 按 CONTROLS 里的 `恢复默认键位` 才会重新出现。
+
+## VS AI（对战）
+
+菜单里的 `VS AI` 进入难度选择（EASY / NORMAL / HARD），**先赢 7 局**的一方赢下整场比赛。
+玩家在左、AI 在右，两边场地并排；窗口装不下时自动变大（上限是工作区大小），
+再小的话外层套了一层 `Viewbox`，会整体等比缩小而不是被裁掉。
+
+**垃圾行规则**（对齐 TETR.IO 的 TETRA LEAGUE）：
+
+| 项目 | 规则 |
+|---|---|
+| 基础攻击 | 单 0 / 双 1 / 三 2 / 四 4；T-Spin 单 2 / 双 4 / 三 6；Mini 单 0 / 双 1 |
+| Combo | **乘法**：`base × (1 + 0.25 × combo)`，向下取整；基础为 0 且 combo ≥ 2 时改走 `ln(1 + 1.25 × combo)` |
+| B2B Charging | B2B 链生效期间每次攻击 +1；B2B 到 4 连开始蓄 Surge（等级越高攒得越多），链一断全砸出去 |
+| All Clear | +5 行（Season 2 的值，B2B 只 +1） |
+| Garbage Special Bonus | 用四消 / Spin 清掉垃圾行时额外固定 +1 行 |
+| Opener Phase | 前 14 个方块期间，抵消量翻倍 |
+| Windup | 单次收到的攻击 ≥ 8 行时拆成每段 4 行：先等 1 秒，之后每段间隔 0.5 秒，最多 4 段 |
+| 垃圾外观 | 灰色（`#585b70`）实心块，同一堆垃圾只画外轮廓，和彩色方块区分 |
+| 危险阈值 | 待落垃圾 ≥ 8 行亮红；垃圾条按段画，最下面一段实心（马上要落） |
+
+**AI 怎么下**（`Core/Ai/VersusBot.cs`）：枚举"每个旋转态 × 每一列"的所有落点，拿场地副本试摆一次，
+用启发式打分（总高度、空洞数、相邻列凹凸、消行数、最高柱），选最高分的落点，
+然后把"转几次、移到哪一列、硬降"拆成一个个按键慢慢按出去。全部走 `GameEngine.Press`，
+踢墙、锁定延迟、垃圾行、顶出都受同一套规则约束，**没有作弊**。
+
+| 难度 | 思考时长 | 按键间隔 | 走错概率 |
+|---|---|---|---|
+| EASY | 420 ms | 130 ms | 35% |
+| NORMAL | 200 ms | 70 ms | 12% |
+| HARD | 80 ms | 28 ms | 2% |
+
+对战固定重力 400 ms/格（约 Engaging 档），不用 Clutch（生成位被占即顶出）。
 
 ## 默认手感
 
@@ -134,6 +171,10 @@ installer\build.ps1 -Version 0.2.0
 
 ```
 src/ALTETR.Core       纯逻辑：场地、形状、7-Bag、踢墙表、引擎、计分
+  GarbageQueue.cs     垃圾队列（延迟 / 抵消 / Windup 拆段）
+  Attack.cs           对战攻击表（基础值 / Combo 乘法 / B2B / All Clear）
+  VersusMatch.cs      一场 1v1：双引擎 + 局分 + 回升
+  Ai/VersusBot.cs     对战 AI（枚举落点 + 启发式打分 + 按键节奏）
 src/ALTETR.App        WPF 表现层：自绘场地、HUD、设置、音效池、存档
 src/ALTETR.Tests      控制台断言 + 演示局 AI
 _tools/gen_kicks.js   由 teti 的 kicks.js 生成 KickTables.g.cs
@@ -236,7 +277,8 @@ assets/               字体与音效（构建时链接到输出目录）
 
 ## 已知未实现
 
-Finesse 统计、Stride Mode、回放、Cheese/Backfire、DCD 与 IRS/IHS 缓冲。
+Finesse 统计、Stride Mode、回放、Cheese/Backfire、DCD 与 IRS/IHS 缓冲、
+对战的地力等级（TETRA LEAGUE 的 TR 系统）与观战/多目标混战。
 
 ## 许可
 

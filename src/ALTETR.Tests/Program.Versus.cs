@@ -1,0 +1,430 @@
+using Altetr.Core;
+using Altetr.Core.Ai;
+
+namespace Altetr.Tests;
+
+internal static partial class Program
+{
+    // ---------------------------------------------------------------- 垃圾队列
+
+    private static void TestGarbageQueueBasic()
+    {
+        var queue = new GarbageQueue(500);
+
+        Assert(queue.Pending == 0, "空队列应该没有待落垃圾");
+
+        queue.Send(3);
+        Assert(queue.Pending == 3, $"收到 3 行后待落应为 3，实际 {queue.Pending}");
+
+        Assert(queue.Update(400) == 0, "延迟没到不该落下");
+        Assert(queue.Update(100) == 3, $"延迟到了应该落下 3 行，实际 {queue.Update(0)}");
+        Assert(queue.Pending == 0, "落下之后队列应清空");
+        Assert(!queue.IsDanger, "空队列不该是危险状态");
+    }
+
+    private static void TestGarbageQueueCancel()
+    {
+        var queue = new GarbageQueue(500);
+
+        queue.Send(4);
+        Assert(queue.Cancel(2) == 2, "应抵消 2 行");
+        Assert(queue.Pending == 2, $"抵消后应剩 2 行，实际 {queue.Pending}");
+
+        Assert(queue.Cancel(5) == 2, "抵消超过待落时只吃到 2 行");
+        Assert(queue.Pending == 0, "全抵消后队列应清空");
+        Assert(queue.Cancel(3) == 0, "空队列抵消应返回 0");
+        Assert(queue.Update(1000) == 0, "抵消光了就不该再落下");
+    }
+
+    private static void TestGarbageQueueWindup()
+    {
+        var queue = new GarbageQueue(500);
+
+        // 9 行触发 Windup：4 + 4 + 1
+        queue.Send(9);
+        Assert(queue.Pending == 9, $"Windup 只是拆段，总数仍是 9，实际 {queue.Pending}");
+        Assert(queue.Segments.Length == 3, $"9 行应拆成 3 段，实际 {queue.Segments.Length} 段");
+        Assert(string.Join(",", queue.Segments) == "4,4,1", $"分段应为 4,4,1，实际 {string.Join(",", queue.Segments)}");
+
+        Assert(queue.Update(900) == 0, "Windup 第一段要等 1000ms");
+        Assert(queue.Update(100) == 4, "1000ms 时落下第一段 4 行");
+
+        Assert(queue.Update(400) == 0, "第二段要再等 500ms");
+        Assert(queue.Update(100) == 4, "第二段落下 4 行");
+        Assert(queue.Update(500) == 1, "最后一段落下剩余 1 行");
+        Assert(queue.Pending == 0, "全部落完后队列应清空");
+    }
+
+    private static void TestGarbageQueueWindupCap()
+    {
+        var queue = new GarbageQueue(500);
+
+        // 21 行：4 + 4 + 4 + 9（最多拆 4 段，剩下的全塞最后一段）
+        queue.Send(21);
+        Assert(string.Join(",", queue.Segments) == "4,4,4,9",
+            $"21 行应拆成 4,4,4,9，实际 {string.Join(",", queue.Segments)}");
+    }
+
+    private static void TestGarbageHoles()
+    {
+        var random = new Random(7);
+
+        var clean = GarbageQueue.HolesFor(3, random);
+        Assert(clean.All(h => h == clean[0]), "3 行以下的垃圾应该用同一个洞");
+        Assert(clean[0] >= 0 && clean[0] < Board.Width, "洞的位置应在场地内");
+
+        var messy = GarbageQueue.HolesFor(12, random);
+        Assert(messy.Length == 12, "行数应与请求一致");
+        Assert(messy.All(h => h >= 0 && h < Board.Width), "洞的位置都应在场地内");
+    }
+
+    // ---------------------------------------------------------------- 场地垃圾
+
+    private static void TestBoardAddGarbage()
+    {
+        var board = new Board();
+
+        // 先堆两行，确认垃圾是"顶上去"而不是覆盖。
+        for (var x = 0; x < Board.Width; x++) board[x, Board.TotalRows - 1] = PieceKind.T;
+        for (var x = 0; x < Board.Width; x++) board[x, Board.TotalRows - 2] = PieceKind.T;
+
+        board.AddGarbage(2, new[] { 3, 3 });
+
+        Assert(board[3, Board.TotalRows - 2] is null, "第一行垃圾的洞应该在 x=3");
+        Assert(board[3, Board.TotalRows - 1] is null, "第二行垃圾的洞也应在 x=3");
+        Assert(board[0, Board.TotalRows - 1] is not null, "垃圾行其它格子应该被填满");
+        Assert(board.IsGarbage(0, Board.TotalRows - 1), "垃圾格应被标记");
+        Assert(!board.IsGarbage(3, Board.TotalRows - 1), "洞不算垃圾格");
+        Assert(board[0, Board.TotalRows - 3] == PieceKind.T, "原来的两行应被顶上去");
+        Assert(board[0, Board.TotalRows - 4] == PieceKind.T, "原来的两行都应上移");
+
+        // 快照要带上垃圾标记（撤销时才能正确还原）。
+        var snapshot = board.Snapshot();
+        var restored = new Board();
+        restored.Restore(snapshot);
+        Assert(restored.IsGarbage(0, Board.TotalRows - 1), "快照应保留垃圾标记");
+        Assert(!restored.IsGarbage(3, Board.TotalRows - 1), "快照应保留空洞");
+        Assert(restored[0, Board.TotalRows - 3] == PieceKind.T, "快照应保留原来的方块");
+    }
+
+    // ---------------------------------------------------------------- 攻击表
+
+    private static LockResult MakeLock(int lines, SpinKind spin = SpinKind.None, bool allClear = false,
+        int combo = 0, int b2b = 0, bool difficult = false) =>
+        new(PieceKind.T, lines, spin, allClear, combo, b2b, 0, difficult, Array.Empty<int>());
+
+    private static void TestAttackTable()
+    {
+        Assert(Attack.Base(SpinKind.None, 1) == 0, "单消不送行");
+        Assert(Attack.Base(SpinKind.None, 2) == 1, "双消送 1 行");
+        Assert(Attack.Base(SpinKind.None, 3) == 2, "三消送 2 行");
+        Assert(Attack.Base(SpinKind.None, 4) == 4, "四消送 4 行");
+        Assert(Attack.Base(SpinKind.Full, 1) == 2, "T-Spin 单消送 2 行");
+        Assert(Attack.Base(SpinKind.Full, 2) == 4, "T-Spin 双消送 4 行");
+        Assert(Attack.Base(SpinKind.Full, 3) == 6, "T-Spin 三消送 6 行");
+        Assert(Attack.Base(SpinKind.Mini, 1) == 0, "Mini 单消不送行");
+        Assert(Attack.Base(SpinKind.Mini, 2) == 1, "Mini 双消送 1 行");
+    }
+
+    private static void TestAttackComboMultiplier()
+    {
+        // Combo 是乘法：base x (1 + 0.25 x combo)，朝 0 取整。
+        Assert(Attack.ApplyCombo(1, 0) == 1, "0 连击不放大");
+        Assert(Attack.ApplyCombo(1, 1) == 1, $"1 连击的双消 1 x 1.25 = 1.25 取整 1，实际 {Attack.ApplyCombo(1, 1)}");
+        Assert(Attack.ApplyCombo(1, 2) == 1, "2 连击的双消 1 x 1.5 = 1.5 取整 1");
+        Assert(Attack.ApplyCombo(4, 2) == 6, $"2 连击的四消 4 x 1.5 = 6，实际 {Attack.ApplyCombo(4, 2)}");
+        Assert(Attack.ApplyCombo(4, 4) == 8, "4 连击的四消 4 x 2 = 8");
+
+        // 基础攻击为 0 时走对数曲线，2 连击以上才开始有输出。
+        Assert(Attack.ApplyCombo(0, 0) == 0, "0 连击的单消不送行");
+        Assert(Attack.ApplyCombo(0, 1) == 0, "1 连击也还不送行");
+        Assert(Attack.ApplyCombo(0, 2) == 1, $"2 连击时 ln(1 + 2.5) ≈ 1.25 取整 1，实际 {Attack.ApplyCombo(0, 2)}");
+    }
+
+    private static void TestAttackAllClear()
+    {
+        var single = MakeLock(1, allClear: true);
+        Assert(Attack.For(single, 0) == Attack.AllClearAttack, $"All Clear 应送 {Attack.AllClearAttack} 行，实际 {Attack.For(single, 0)}");
+        Assert(Attack.AllClearAttack == 5, "All Clear 的攻击应是 5 行（Season 2 的值）");
+    }
+
+    private static void TestAttackB2bAndGarbageBonus()
+    {
+        // B2B Charging：链生效期间每次攻击 +1。
+        var quadFirst = MakeLock(4, b2b: 1, difficult: true);
+        Assert(Attack.For(quadFirst, 0) == 4, $"第一次四消不加成，应为 4，实际 {Attack.For(quadFirst, 0)}");
+
+        var quadSecond = MakeLock(4, b2b: 2, difficult: true);
+        Assert(Attack.For(quadSecond, 0) == 5, $"连着的四消应 +1，应为 5，实际 {Attack.For(quadSecond, 0)}");
+
+        // Garbage Special Bonus：四消 / Spin 清掉垃圾行，额外 +1（不吃 Combo 倍率）。
+        var quadClearingGarbage = MakeLock(4, b2b: 1, difficult: true);
+        Assert(Attack.For(quadClearingGarbage, 1) == 5, "四消清掉垃圾行应 +1");
+
+        var doubleClearingGarbage = MakeLock(2);
+        Assert(Attack.For(doubleClearingGarbage, 1) == 1, "普通双消清垃圾不加成");
+    }
+
+    // ---------------------------------------------------------------- 引擎对战
+
+    private static GameConfig VersusConfig(int readyMs = 0) => new()
+    {
+        Mode = GameMode.Versus,
+        ReadyMs = readyMs,
+        GravityMsPerCell = 100_000,
+        Clutch = false,
+    };
+
+    private static void TestVersusReceivesGarbage()
+    {
+        var engine = new GameEngine(VersusConfig(), 1);
+        engine.Update(1);
+
+        Assert(engine.PendingGarbage == 0, "开局不该有待落垃圾");
+
+        engine.ReceiveGarbage(3);
+        Assert(engine.PendingGarbage == 3, $"收到 3 行后待落应为 3，实际 {engine.PendingGarbage}");
+        Assert(engine.GarbageIsDanger == false, "3 行还不算危险");
+
+        // 延迟没到之前场地是干净的。
+        engine.Update(GarbageQueue.DefaultDelayMs - 50);
+        Assert(engine.Board[0, Board.TotalRows - 1] is null, "延迟没到不该压垃圾");
+
+        engine.Update(60);
+        Assert(engine.Board[0, Board.TotalRows - 1] is not null, "延迟到了应该压上垃圾");
+
+        var events = engine.DrainEvents();
+        Assert(events.Any(e => e.Kind == GameEventKind.Garbage && e.Value == 3),
+            "应发出 Garbage 事件并带上行数");
+    }
+
+    private static void TestVersusGarbageLiftsPiece()
+    {
+        var engine = new GameEngine(VersusConfig(), 2);
+        engine.Update(1);
+
+        for (var x = 0; x < Board.Width; x++) engine.Board[x, Board.TotalRows - 1] = PieceKind.T;
+        engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 3, 30, false);
+        var before = engine.CurrentPiece!.Value.Y;
+
+        engine.ReceiveGarbage(2);
+        engine.Update(GarbageQueue.DefaultDelayMs + 10);
+
+        Assert(engine.CurrentPiece is not null, "垃圾压上来不该让方块消失");
+        Assert(engine.CurrentPiece!.Value.Y == before - 2,
+            $"当前方块应跟着上移 2 行，{before} -> {engine.CurrentPiece.Value.Y}");
+    }
+
+    /// <summary>铺一条"只差 x=9 一列就满"的四行井，并在上面留一个孤块避免判成 All Clear。</summary>
+    private static void SetupQuadWell(GameEngine engine)
+    {
+        for (var row = Board.TotalRows - 4; row < Board.TotalRows; row++)
+        for (var x = 0; x < Board.Width - 1; x++)
+            engine.Board[x, row] = PieceKind.T;
+
+        engine.Board[4, Board.TotalRows - 8] = PieceKind.T;
+    }
+
+    /// <summary>用竖 I 填进那条井并锁定。</summary>
+    private static void DropVerticalI(GameEngine engine)
+    {
+        engine.DebugSetPiece(PieceKind.I, Rotation.R, Board.Width - 3, 0, false);
+        while (engine.DebugStepDown())
+        {
+        }
+
+        engine.DebugLock();
+    }
+
+    private static void TestVersusSendsAttack()
+    {
+        var engine = new GameEngine(VersusConfig(), 3);
+        engine.Update(1);
+
+        // 填满底部 4 行，只留 x=0 一列，然后用 I 竖着插下去消四行。
+        SetupQuadWell(engine);
+        DropVerticalI(engine);
+
+        var attack = engine.DrainEvents().FirstOrDefault(e => e.Kind == GameEventKind.Attack);
+        Assert(attack.Kind == GameEventKind.Attack, "四消应该发出 Attack 事件");
+        Assert(attack.Value == 4, $"四消应送 4 行，实际 {attack.Value}");
+    }
+
+    private static void TestVersusCancelsFirst()
+    {
+        var engine = new GameEngine(VersusConfig(), 4);
+        engine.Update(1);
+
+        engine.DebugSkipOpener();
+        engine.ReceiveGarbage(10);
+        Assert(engine.PendingGarbage == 10, "先收到 10 行垃圾");
+
+        SetupQuadWell(engine);
+        DropVerticalI(engine);
+
+        var events = engine.DrainEvents();
+        Assert(!events.Any(e => e.Kind == GameEventKind.Attack), "攻击被完全抵消时不该送给对手");
+        Assert(engine.PendingGarbage == 6, $"10 - 4 应剩 6 行待落，实际 {engine.PendingGarbage}");
+    }
+
+    private static void TestVersusOpenerPhaseDoublesCancel()
+    {
+        var engine = new GameEngine(VersusConfig(), 5);
+        engine.Update(1);
+
+        Assert(engine.InOpenerPhase, "开局应该处在 Opener Phase");
+
+        engine.ReceiveGarbage(10);
+
+        SetupQuadWell(engine);
+        DropVerticalI(engine);
+
+        // 4 行攻击在 Opener Phase 里按 8 行抵消：10 - 8 = 2
+        Assert(engine.PendingGarbage == 2, $"Opener Phase 抵消翻倍，应剩 2 行，实际 {engine.PendingGarbage}");
+    }
+
+    private static void TestVersusGarbageTopOut()
+    {
+        var engine = new GameEngine(VersusConfig(), 6);
+        engine.Update(1);
+
+        // 堆到只剩最上面两行，再吃一大口垃圾。
+        for (var row = Board.VisibleTopRow + 1; row < Board.TotalRows; row++)
+        for (var x = 1; x < Board.Width; x++)
+            engine.Board[x, row] = PieceKind.T;
+
+        engine.ReceiveGarbage(20);
+        engine.Update(GarbageQueue.WindupFirstDelayMs + 10);
+
+        var events = engine.DrainEvents();
+        Assert(events.Any(e => e.Kind == GameEventKind.GameOver), "被垃圾压到顶部应该判定顶出");
+        Assert(engine.State == PlayState.Finished, "顶出后引擎应结束");
+    }
+
+    private static void TestVersusSurgeCharge()
+    {
+        var engine = new GameEngine(VersusConfig(), 7);
+        engine.Update(1);
+
+        // 连着做 4 次四消，B2B 到 4 连开始蓄 Surge。
+        for (var round = 0; round < 4; round++)
+        {
+            SetupQuadWell(engine);
+            DropVerticalI(engine);
+            engine.DrainEvents();
+        }
+
+        Assert(engine.B2bDisplay >= 3, $"4 次连续四消后 B2B 显示应 >= 3，实际 {engine.B2bDisplay}");
+        Assert(engine.SurgeLines >= 4, $"B2B 到 4 连应开始蓄 Surge（>= 4 行），实际 {engine.SurgeLines}");
+    }
+
+    // ---------------------------------------------------------------- 对战流程
+
+    private static void TestVersusMatchRounds()
+    {
+        var match = new VersusMatch(VersusConfig(), VersusConfig(), 11, winsNeeded: 2);
+        match.Update(1);
+
+        Assert(match.RoundNo == 1, "开局是第一局");
+        Assert(match.Phase == MatchPhase.Round, "开局应在对局中");
+
+        // 让玩家那边直接顶出，AI 赢下这一局。
+        ForceTopOut(match.Player);
+        match.Update(16);
+
+        Assert(match.AiWins == 1, $"AI 应赢下 1 局，实际 {match.AiWins}");
+        Assert(match.Phase == MatchPhase.RoundOver, "这一局应进入结算");
+        Assert(match.LastRoundWinner == 2, "上一局赢家应是 AI");
+
+        match.Update(VersusMatch.RoundOverDelayMs + 16);
+        Assert(match.RoundNo == 2, $"应进入第 2 局，实际第 {match.RoundNo} 局");
+
+        ForceTopOut(match.Player);
+        match.Update(16);
+        Assert(match.AiWins == 2, "AI 应赢下第 2 局");
+
+        match.Update(VersusMatch.RoundOverDelayMs + 16);
+        Assert(match.IsOver, "赢够 2 局比赛应结束");
+        Assert(match.MatchWinner == 2, "整场赢家应是 AI");
+    }
+
+    private static void ForceTopOut(GameEngine engine)
+    {
+        for (var row = Board.VisibleTopRow; row < Board.TotalRows; row++)
+        for (var x = 1; x < Board.Width; x++)
+            engine.Board[x, row] = PieceKind.T;
+
+        // 摆一个放不下的方块，锁定后即顶出。
+        engine.DebugSetPiece(PieceKind.O, Rotation.Zero, 4, Board.VisibleTopRow - 2, false);
+        engine.DebugLock();
+    }
+
+    // ---------------------------------------------------------------- AI
+
+    private static void TestBotPlaysWithinRules()
+    {
+        foreach (var level in new[] { BotLevel.Easy, BotLevel.Normal, BotLevel.Hard })
+        {
+            var engine = new GameEngine(VersusConfig(), 21);
+            var bot = new VersusBot(engine, level, 3);
+
+            engine.Update(1);
+
+            // 跑 30 秒：AI 应该一直在正常出块、落块，不会卡死也不会崩。
+            for (var i = 0; i < 30_000; i += 1)
+            {
+                bot.Update(1);
+                engine.Update(1);
+                engine.DrainEvents();
+                if (engine.State == PlayState.Finished) break;
+            }
+
+            Assert(bot.PlanCount > 10, $"{level} 的 AI 应该至少规划过 10 个方块，实际 {bot.PlanCount}");
+            Assert(engine.PiecesPlaced > 10, $"{level} 的 AI 应该放下不少方块，实际 {engine.PiecesPlaced}");
+            Assert(engine.PiecesPlaced > 0 && engine.PiecesPlaced < 400, "方块数应在合理范围");
+        }
+    }
+
+    private static void TestBotClearsLines()
+    {
+        var engine = new GameEngine(VersusConfig(), 22);
+        var bot = new VersusBot(engine, BotLevel.Hard, 4);
+        engine.Update(1);
+
+        for (var i = 0; i < 90_000; i++)
+        {
+            bot.Update(1);
+            engine.Update(1);
+            engine.DrainEvents();
+            if (engine.State == PlayState.Finished) break;
+        }
+
+        Assert(engine.Lines > 0, $"Hard 的 AI 打了 90 秒至少该消掉几行，实际 {engine.Lines} 行");
+    }
+
+    private static void TestBotHardBeatsEasy()
+    {
+        // 同一颗种子，只比难度：Hard 的自杀速度应该明显慢于 Easy。
+        static int Survive(int seed, BotLevel level)
+        {
+            var engine = new GameEngine(VersusConfig(), seed);
+            var bot = new VersusBot(engine, level, seed);
+            engine.Update(1);
+
+            for (var i = 0; i < 120_000; i++)
+            {
+                bot.Update(1);
+                engine.Update(1);
+                engine.DrainEvents();
+                if (engine.State == PlayState.Finished) return engine.PiecesPlaced;
+            }
+
+            return int.MaxValue;
+        }
+
+        var hard = Survive(31, BotLevel.Hard);
+        var easy = Survive(31, BotLevel.Easy);
+
+        Assert(hard >= easy, $"Hard 应该不输给 Easy（hard={hard} easy={easy}）");
+    }
+}

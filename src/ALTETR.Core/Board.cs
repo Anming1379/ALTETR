@@ -1,4 +1,4 @@
-namespace Altetr.Core;
+﻿namespace Altetr.Core;
 
 /// <summary>
 /// 场地。10 x 40，行号 0 在最上（缓冲区），20..39 是可看到的 20 行。
@@ -14,6 +14,15 @@ public sealed class Board
 
     private readonly PieceKind?[] _cells = new PieceKind?[Width * TotalRows];
 
+    /// <summary>
+    /// 垃圾行标记。垃圾也是"已占用"的格子，但渲染要用灰色，所以单独记一份，
+    /// 不去污染 <see cref="PieceKind"/>（那个枚举还兼着七种方块的下标，加值会牵动一堆表）。
+    /// </summary>
+    private readonly bool[] _garbage = new bool[Width * TotalRows];
+
+    /// <summary>垃圾格占用的方块种类。颜色由 IsGarbage 决定，这里只要"非空"。</summary>
+    private const PieceKind GarbageCell = PieceKind.I;
+
     public static int Index(int x, int row) => row * Width + x;
 
     public PieceKind? this[int x, int row]
@@ -23,6 +32,9 @@ public sealed class Board
     }
 
     public bool IsInside(int x, int row) => x >= 0 && x < Width && row >= 0 && row < TotalRows;
+
+    /// <summary>这一格是不是垃圾行塞进来的。</summary>
+    public bool IsGarbage(int x, int row) => _garbage[Index(x, row)];
 
     /// <summary>格子在场地外或已被占据，视为不可放置。</summary>
     public bool IsBlocked(int x, int row) =>
@@ -94,6 +106,48 @@ public sealed class Board
     public void Clear()
     {
         Array.Clear(_cells);
+        Array.Clear(_garbage);
+    }
+
+    /// <summary>深拷贝，AI 算落点用（拿副本试摆，不动真场地）。</summary>
+    public Board Clone()
+    {
+        var copy = new Board();
+        Array.Copy(_cells, copy._cells, _cells.Length);
+        Array.Copy(_garbage, copy._garbage, _garbage.Length);
+        return copy;
+    }
+
+    /// <summary>
+    /// 在底部插入 <paramref name="count"/> 行垃圾，整垛上移。
+    /// 每行的洞位置由 <paramref name="holes"/> 给出（调用方保证长度 &gt;= count），
+    /// 洞的位置会贯穿新插入的这几行，不影响已存在的行。
+    /// </summary>
+    public void AddGarbage(int count, ReadOnlySpan<int> holes)
+    {
+        if (count <= 0) return;
+        if (count >= TotalRows)
+        {
+            Clear();
+            count = TotalRows;
+        }
+        else
+        {
+            ShiftUp(count);
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            var row = TotalRows - count + i;
+            var hole = Math.Clamp(i < holes.Length ? holes[i] : 0, 0, Width - 1);
+
+            for (var x = 0; x < Width; x++)
+            {
+                if (x == hole) continue;
+                _cells[Index(x, row)] = GarbageCell;
+                _garbage[Index(x, row)] = true;
+            }
+        }
     }
 
     /// <summary>把整个场地向上顶若干行，顶部超出的部分丢弃（Zen 的顶出处理用）。</summary>
@@ -107,17 +161,37 @@ public sealed class Board
         }
 
         Array.Copy(_cells, Index(0, rows), _cells, Index(0, 0), Width * (TotalRows - rows));
+        Array.Copy(_garbage, Index(0, rows), _garbage, Index(0, 0), Width * (TotalRows - rows));
+
         for (var r = TotalRows - rows; r < TotalRows; r++)
         for (var x = 0; x < Width; x++)
+        {
             _cells[Index(x, r)] = null;
+            _garbage[Index(x, r)] = false;
+        }
     }
 
-    public byte[] Snapshot() => _cells.Select(c => (byte)(c is null ? 0 : (int)c.Value + 1)).ToArray();
+    /// <summary>快照 = 400 格颜色 + 400 格垃圾标记，共 800 字节。</summary>
+    public byte[] Snapshot()
+    {
+        var bytes = new byte[_cells.Length * 2];
+        for (var i = 0; i < _cells.Length; i++)
+        {
+            bytes[i] = _cells[i] is null ? (byte)0 : (byte)((int)_cells[i]!.Value + 1);
+            bytes[_cells.Length + i] = _garbage[i] ? (byte)1 : (byte)0;
+        }
+
+        return bytes;
+    }
 
     public void Restore(byte[] snapshot)
     {
-        if (snapshot.Length != _cells.Length) throw new ArgumentException("快照长度不匹配");
+        if (snapshot.Length != _cells.Length * 2) throw new ArgumentException("快照长度不匹配");
+
         for (var i = 0; i < _cells.Length; i++)
+        {
             _cells[i] = snapshot[i] == 0 ? null : (PieceKind)(snapshot[i] - 1);
+            _garbage[i] = snapshot[_cells.Length + i] != 0;
+        }
     }
 }

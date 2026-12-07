@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -32,6 +32,9 @@ public partial class App : Application
         else if (e.Args.Contains("--smoke-about")) RunSmoke(window, "about");
         else if (e.Args.Contains("--smoke-keys")) RunSmoke(window, "keys");
         else if (e.Args.Contains("--smoke-hover")) RunSmoke(window, "hover");
+        else if (e.Args.Contains("--smoke-versus")) RunSmoke(window, "versus");
+        else if (e.Args.Contains("--smoke-versus-end")) RunSmoke(window, "versus-end");
+        else if (e.Args.Contains("--smoke-versus-pick")) RunSmoke(window, "versus-pick");
         else if (e.Args.Contains("--smoke-settings")) RunSmoke(window, "settings");
         else if (e.Args.Contains("--smoke-finish")) RunSmoke(window, "finish");
     }
@@ -89,6 +92,29 @@ public partial class App : Application
                 await Task.Delay(300);
                 window.TryHistoryJump(undo: true);
                 await Task.Delay(220);
+                break;
+
+            case "versus":
+                await Task.Delay(700);
+                window.StartVersusForSmoke(Altetr.Core.Ai.BotLevel.Normal);
+                await Task.Delay(1200);
+                // 跳过倒计时，让两边真的开始落子，截图才看得出对战在跑
+                window.AdvanceVersusForSmoke(6000);
+                await Task.Delay(400);
+                break;
+
+            case "versus-pick":
+                await Task.Delay(800);
+                window.ShowVersusPickForSmoke();
+                await Task.Delay(600);
+                break;
+
+            case "versus-end":
+                await Task.Delay(600);
+                window.StartVersusForSmoke(Altetr.Core.Ai.BotLevel.Hard);
+                await Task.Delay(600);
+                window.FinishVersusForSmoke();
+                await Task.Delay(700);
                 break;
 
             case "hover":
@@ -195,7 +221,9 @@ public partial class App : Application
                 $"keys={window.KeyNameFor(GameAction.MoveLeft)}/{window.KeyNameFor(GameAction.HardDrop)}\n" +
                 $"keysCustom={window.KeysCustomized}\n" +
                 $"menuHint={window.MenuHintVisible}\n" +
-                $"{window.TitleHoverProbe()}\n");
+                $"{window.TitleHoverProbe()}\n" +
+                $"{window.VersusProbe()}\n" +
+                $"texts={window.DumpVisibleText()}\n");
 
             Shutdown(0);
         }

@@ -1,9 +1,12 @@
-namespace Altetr.Core;
+﻿namespace Altetr.Core;
 
 public enum GameMode
 {
     FortyLines,
     Zen,
+
+    /// <summary>对战：垃圾行互相压制，顶出即输掉这一局。</summary>
+    Versus,
 }
 
 /// <summary>引擎状态。Ready 是开局倒计时，Finished 是 40L 完成或顶出死亡。</summary>
@@ -75,6 +78,9 @@ public sealed class GameConfig
 
     /// <summary>Clutch：生成位置被占时把方块向上顶，而不是直接顶出死亡。</summary>
     public bool Clutch { get; init; } = true;
+
+    /// <summary>对战：收到垃圾到落下之间的延迟（毫秒）。</summary>
+    public int GarbageDelayMs { get; init; } = GarbageQueue.DefaultDelayMs;
 }
 
 /// <summary>一次锁定后的结算结果，界面用它来显示 "T-SPIN DOUBLE" 之类的文字。</summary>
@@ -97,6 +103,12 @@ public enum GameEventKind
     TopOut,
     GameOver,
     Finished,
+
+    /// <summary>对战：往对手那里送出 Value 行垃圾。</summary>
+    Attack,
+
+    /// <summary>对战：自己这边落下 Value 行垃圾（已经压到场地上了）。</summary>
+    Garbage,
 }
 
 /// <summary>界面需要消费的一次性事件。用 DrainEvents 取走。</summary>

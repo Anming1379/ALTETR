@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using Altetr.Core;
@@ -124,7 +124,14 @@ public sealed class BoardView : FrameworkElement
     }
 
     /// <summary>棋盘格哪几条边属于整块外轮廓：邻居是别的方块或空着时才算外沿。</summary>
-    private static BlockEdges BoardEdges(Board board, int x, int row, PieceKind kind)
+    /// <summary>同一"块"的判定：颜色相同，且都（不）是垃圾。</summary>
+    private static bool SameBlock(Board board, int x, int row, PieceKind kind, bool garbage)
+    {
+        if (board[x, row] != kind) return false;
+        return board.IsGarbage(x, row) == garbage;
+    }
+
+    private static BlockEdges BoardEdges(Board board, int x, int row, PieceKind kind, bool garbage)
     {
         if (BlockVisuals.CellLines)
         {
@@ -135,10 +142,10 @@ public sealed class BoardView : FrameworkElement
         }
 
         var edges = BlockEdges.None;
-        if (x == 0 || board[x - 1, row] != kind) edges |= BlockEdges.Left;
-        if (x == Board.Width - 1 || board[x + 1, row] != kind) edges |= BlockEdges.Right;
-        if (row == 0 || board[x, row - 1] != kind) edges |= BlockEdges.Top;
-        if (row == Board.TotalRows - 1 || board[x, row + 1] != kind) edges |= BlockEdges.Bottom;
+        if (x == 0 || !SameBlock(board, x - 1, row, kind, garbage)) edges |= BlockEdges.Left;
+        if (x == Board.Width - 1 || !SameBlock(board, x + 1, row, kind, garbage)) edges |= BlockEdges.Right;
+        if (row == 0 || !SameBlock(board, x, row - 1, kind, garbage)) edges |= BlockEdges.Top;
+        if (row == Board.TotalRows - 1 || !SameBlock(board, x, row + 1, kind, garbage)) edges |= BlockEdges.Bottom;
         return edges;
     }
 
@@ -221,8 +228,9 @@ public sealed class BoardView : FrameworkElement
             {
                 var kind = board[x, boardRow];
                 if (kind is null) continue;
-                var edges = BoardEdges(board, x, boardRow, kind.Value);
-                BlockVisuals.DrawFill(dc, kind.Value, originX + x * cell, py, cell, edges);
+                var garbage = board.IsGarbage(x, boardRow);
+                var edges = BoardEdges(board, x, boardRow, kind.Value, garbage);
+                BlockVisuals.DrawFill(dc, kind.Value, originX + x * cell, py, cell, edges, garbage);
             }
         }
 
@@ -252,8 +260,9 @@ public sealed class BoardView : FrameworkElement
             {
                 var kind = board[x, boardRow];
                 if (kind is null) continue;
-                var edges = BoardEdges(board, x, boardRow, kind.Value);
-                BlockVisuals.DrawOutline(dc, kind.Value, originX + x * cell, py, cell, false, edges);
+                var garbage = board.IsGarbage(x, boardRow);
+                var edges = BoardEdges(board, x, boardRow, kind.Value, garbage);
+                BlockVisuals.DrawOutline(dc, kind.Value, originX + x * cell, py, cell, false, edges, garbage);
             }
         }
 

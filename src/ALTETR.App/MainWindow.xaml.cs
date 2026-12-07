@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -11,6 +11,7 @@ using Altetr.App.Storage;
 using Altetr.App.Rendering;
 using Altetr.App.Views;
 using Altetr.Core;
+using Altetr.Core.Ai;
 
 namespace Altetr.App;
 
@@ -33,6 +34,16 @@ public partial class MainWindow : Window
 
     /// <summary>设置页里哪几个分组是展开的（重建行时保持状态）。</summary>
     private readonly HashSet<string> _expandedSections = new();
+
+    // ---- 对战 ----
+    private VersusMatch? _match;
+    private VersusBot? _bot;
+    private BotLevel _botLevel = BotLevel.Normal;
+    private readonly List<Border> _playerPips = new();
+    private readonly List<Border> _aiPips = new();
+    private PiecePreviewView[] _vsNextPreviews = Array.Empty<PiecePreviewView>();
+    private long _vsHintHideAtMs;
+    private long _vsActionHideAtMs;
 
     private GameEngine? _engine;
     private GameMode _mode = GameMode.FortyLines;
@@ -150,6 +161,91 @@ public partial class MainWindow : Window
 
     internal void OpenAboutForSmoke() => ShowAbout();
 
+    internal void StartVersusForSmoke(BotLevel level) => StartVersus(level);
+
+    internal void ShowVersusPickForSmoke() => ShowVersusPick();
+
+    /// <summary>自检用：把可见文本全部列出来，排查"这行字是谁画的"。</summary>
+    internal string DumpVisibleText()
+    {
+        var found = new List<string>();
+        var root = (DependencyObject)Content;
+
+        void Walk(DependencyObject node)
+        {
+            if (node is TextBlock { IsVisible: true } text && !string.IsNullOrWhiteSpace(text.Text))
+                found.Add($"{text.Name}:{text.Text}");
+            if (node is FrameworkElement { Visibility: Visibility.Collapsed }) return;
+
+            var count = VisualTreeHelper.GetChildrenCount(node);
+            for (var i = 0; i < count; i++) Walk(VisualTreeHelper.GetChild(node, i));
+        }
+
+        Walk(root);
+        return string.Join(" | ", found);
+    }
+
+    /// <summary>自检用：把对战跑一节，让 AI 落子、确认对局真的在推进。</summary>
+    internal void AdvanceVersusForSmoke(int milliseconds)
+    {
+        if (_match is null) return;
+
+        for (var i = 0; i < milliseconds; i++)
+        {
+            _match.Update(1);
+            _match.DrainEvents();
+            _match.DrainPlayerEvents();
+            _match.DrainAiEvents();
+        }
+
+        UpdateVersusHud();
+        UpdateWinPips();
+        VsPlayerBoard.InvalidateVisual();
+        VsAiBoard.InvalidateVisual();
+    }
+
+    /// <summary>自检用：用真实路径把整场比赛打到结束（让玩家连着吃垃圾顶出）。</summary>
+    internal void FinishVersusForSmoke()
+    {
+        if (_match is null) return;
+
+        var now = _clock.ElapsedMilliseconds;
+
+        for (var guard = 0; guard < 40 && !_match.IsOver; guard++)
+        {
+            _match.Player.ReceiveGarbage(20);
+
+            for (var t = 0; t < 3000 && _match.Phase == MatchPhase.Round; t++)
+            {
+                _match.Update(1);
+                foreach (var e in _match.DrainEvents()) HandleMatchEvent(e, now);
+                _match.DrainPlayerEvents();
+                _match.DrainAiEvents();
+            }
+
+            for (var t = 0; t < VersusMatch.RoundOverDelayMs + 200 && _match.Phase == MatchPhase.RoundOver; t++)
+            {
+                _match.Update(1);
+                foreach (var e in _match.DrainEvents()) HandleMatchEvent(e, now);
+                _match.DrainPlayerEvents();
+                _match.DrainAiEvents();
+            }
+        }
+
+        UpdateVersusHud();
+        UpdateWinPips();
+        VsPlayerBoard.InvalidateVisual();
+        VsAiBoard.InvalidateVisual();
+    }
+
+    internal string VersusProbe() => _match is null
+        ? "versus=none"
+        : $"versus=round{_match.RoundNo} wins={_match.PlayerWins}:{_match.AiWins} " +
+          $"ai={_botLevel}/{_match.Ai.PiecesPlaced}块/{_match.Ai.Lines}行 " +
+          $"player={_match.Player.PiecesPlaced}块/{_match.Player.Lines}行 " +
+          $"board={VsPlayerBoard.ActualWidth:0}x{VsPlayerBoard.ActualHeight:0} " +
+          $"window={Width:0}x{Height:0}";
+
     /// <summary>自检用：模拟把鼠标移到标题上。</summary>
     internal void HoverTitleForSmoke()
     {
@@ -239,6 +335,12 @@ public partial class MainWindow : Window
     public void StartGame(GameMode mode)
     {
         _mode = mode;
+        _match = null;
+        _bot = null;
+        VersusRoot.Visibility = Visibility.Collapsed;
+        VersusPickRoot.Visibility = Visibility.Collapsed;
+        VsPlayerBoard.Engine = null;
+        VsAiBoard.Engine = null;
 
         var config = new GameConfig
         {
@@ -301,13 +403,423 @@ public partial class MainWindow : Window
         Focus();
     }
 
+    // ================================================================ 对战
+
+    private void OnVersus(object sender, RoutedEventArgs e) => ShowVersusPick();
+
+    private void ShowVersusPick()
+    {
+        _running = false;
+        MenuRoot.Visibility = Visibility.Collapsed;
+        VersusPickRoot.Visibility = Visibility.Visible;
+        Anim.FadeIn(VersusPickRoot, 160);
+        Anim.RiseIn(DifficultyButtons, 14, 280);
+        UpdateMenuHints();
+    }
+
+    private void OnVersusPickCancel(object sender, RoutedEventArgs e)
+    {
+        VersusPickRoot.Visibility = Visibility.Collapsed;
+        ShowMenu();
+    }
+
+    private void OnStartVersusEasy(object sender, RoutedEventArgs e) => StartVersus(BotLevel.Easy);
+
+    private void OnStartVersusNormal(object sender, RoutedEventArgs e) => StartVersus(BotLevel.Normal);
+
+    private void OnStartVersusHard(object sender, RoutedEventArgs e) => StartVersus(BotLevel.Hard);
+
+    private void OnVersusRetry(object sender, RoutedEventArgs e) => StartVersus(_botLevel);
+
+    private void OnVersusMenu(object sender, RoutedEventArgs e) => ShowMenu();
+
+    private GameConfig MakeVersusConfig() => new()
+    {
+        Mode = GameMode.Versus,
+        RequiredLines = int.MaxValue,
+        // 对战用固定重力（约 Engaging 档），比 Zen 的默认值快，不然节奏拖沓。
+        GravityMsPerCell = 400,
+        LockDelayMs = _settings.LockDelayMs,
+        MaxLockResets = _settings.MaxLockResets,
+        DasMs = _settings.DasMs,
+        ArrMs = _settings.ArrMs,
+        Sdf = _settings.Sdf,
+        NextPreview = _settings.NextPreview,
+        ReadyMs = CountdownStepMs * 3,
+        AllowHold = true,
+        // 对战不用 Clutch：生成位被占就是顶出，和 TETR.IO 一致。
+        Clutch = false,
+    };
+
+    private void StartVersus(BotLevel level)
+    {
+        _mode = GameMode.Versus;
+        _botLevel = level;
+
+        var seed = Environment.TickCount & 0x7FFFFFFF;
+        _match = new VersusMatch(MakeVersusConfig(), MakeVersusConfig(), seed);
+        _bot = new VersusBot(_match.Ai, level, seed ^ 0x5F3759DF);
+        _match.AiDriver = _bot.Update;
+
+        _engine = _match.Player;
+
+        Board.Engine = null;
+        Board.ResetEffects();
+        VsPlayerBoard.Engine = _match.Player;
+        VsAiBoard.Engine = _match.Ai;
+        VsPlayerBoard.ResetEffects();
+        VsAiBoard.ResetEffects();
+
+        VsPlayerGarbage.Engine = _match.Player;
+        VsAiGarbage.Engine = _match.Ai;
+
+        _vsNextPreviews = new[] { VsNext1, VsNext2, VsNext3 };
+
+        _running = true;
+        _lastFrameMs = _clock.ElapsedMilliseconds;
+        _hudAtMs = 0;
+        _actionHideAtMs = 0;
+        _hintHideAtMs = 0;
+        _vsHintHideAtMs = 0;
+        _countdownShown = 0;
+        _escapeHeldAt = -1;
+        FocusOverlay.Visibility = Visibility.Collapsed;
+
+        MenuRoot.Visibility = Visibility.Collapsed;
+        SettingsRoot.Visibility = Visibility.Collapsed;
+        VersusPickRoot.Visibility = Visibility.Collapsed;
+        GameRoot.Visibility = Visibility.Collapsed;
+        VsResultPanel.Visibility = Visibility.Collapsed;
+        VsBigHint.Opacity = 0;
+        VsCenterPanel.Opacity = 1;
+
+        Meteors.SetLevel(MeteorGameLevel);
+
+        VsDifficultyText.Text = level switch
+        {
+            BotLevel.Easy => "EASY",
+            BotLevel.Normal => "NORMAL",
+            _ => "HARD",
+        };
+
+        BuildWinPips();
+        ApplyDisplaySettings();
+
+        VersusRoot.Visibility = Visibility.Visible;
+        EnsureVersusWindowSize();
+        Anim.ZoomIn(VersusRoot, 0.97, 240);
+
+        Anim.RiseIn(VsHoldPreview, 10, 300, 40);
+        for (var i = 0; i < _vsNextPreviews.Length; i++)
+            Anim.RiseIn(_vsNextPreviews[i], 10, 300, 80 + i * 45);
+
+        UpdateVersusHud();
+        VsPlayerBoard.InvalidateVisual();
+        VsAiBoard.InvalidateVisual();
+        Focus();
+    }
+
+    /// <summary>窗口装不下两个场地时自动变大（上限是工作区）。</summary>
+    private void EnsureVersusWindowSize()
+    {
+        if (VersusRoot.Child is not FrameworkElement inner) return;
+
+        inner.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var need = inner.DesiredSize;
+
+        if (need.Width <= 0 || need.Height <= 0) return;
+
+        var work = SystemParameters.WorkArea;
+        var targetWidth = Math.Min(Math.Max(Width, need.Width + 56), work.Width * 0.98);
+        var targetHeight = Math.Min(Math.Max(Height, need.Height + 96), work.Height * 0.98);
+
+        if (targetWidth > Width) Width = targetWidth;
+        if (targetHeight > Height) Height = targetHeight;
+
+        // 变大之后别跑到屏幕外面去。
+        if (Left + Width > work.Right) Left = Math.Max(work.Left, work.Right - Width);
+        if (Top + Height > work.Bottom) Top = Math.Max(work.Top, work.Bottom - Height);
+        if (Left < work.Left) Left = work.Left;
+        if (Top < work.Top) Top = work.Top;
+    }
+
+    private void BuildWinPips()
+    {
+        _playerPips.Clear();
+        _aiPips.Clear();
+        PlayerWinPips.Children.Clear();
+        AiWinPips.Children.Clear();
+
+        for (var i = 0; i < VersusMatch.DefaultWinsNeeded; i++)
+        {
+            var playerPip = NewPip();
+            _playerPips.Add(playerPip);
+            PlayerWinPips.Children.Add(playerPip);
+
+            var aiPip = NewPip();
+            _aiPips.Add(aiPip);
+            AiWinPips.Children.Add(aiPip);
+        }
+
+        UpdateWinPips();
+    }
+
+    private Border NewPip() => new()
+    {
+        Width = 9,
+        Height = 9,
+        Margin = new Thickness(0, 0, 4, 0),
+        Background = (Brush)FindResource("PanelBorderBrush"),
+    };
+
+    private void UpdateWinPips()
+    {
+        if (_match is null) return;
+
+        var accent = (Brush)FindResource("AccentBrush");
+        var danger = (Brush)FindResource("DangerBrush");
+        var empty = (Brush)FindResource("PanelBorderBrush");
+
+        for (var i = 0; i < _playerPips.Count; i++)
+        {
+            _playerPips[i].Background = i < _match.PlayerWins ? accent : empty;
+            _aiPips[i].Background = i < _match.AiWins ? danger : empty;
+        }
+    }
+
+    private void TickVersus(int deltaMs, long now)
+    {
+        var match = _match;
+        if (match is null) return;
+
+        for (var i = 0; i < deltaMs; i++) match.Update(1);
+
+        foreach (var matchEvent in match.DrainEvents()) HandleMatchEvent(matchEvent, now);
+        foreach (var gameEvent in match.DrainPlayerEvents()) HandleVersusEvent(gameEvent, now, true);
+        foreach (var gameEvent in match.DrainAiEvents()) HandleVersusEvent(gameEvent, now, false);
+
+        UpdateVsCountdown(now);
+        UpdateVsHint(now);
+        UpdateWinPips();
+    }
+
+    private void HandleMatchEvent(MatchEvent matchEvent, long now)
+    {
+        switch (matchEvent.Kind)
+        {
+            case MatchEventKind.RoundStart:
+                VsResultPanel.Visibility = Visibility.Collapsed;
+                VsRoundText.Text = $"ROUND {matchEvent.RoundNo}";
+                VsCenterPanel.Opacity = 1;
+                ShowVsHint("ROUND " + matchEvent.RoundNo, now, 900);
+                break;
+
+            case MatchEventKind.RoundEnd:
+                UpdateWinPips();
+                if (matchEvent.Winner == 1)
+                {
+                    SoundPool.Play("win");
+                    ShowVsHint("ROUND", now, 900);
+                }
+                else if (matchEvent.Winner == 2)
+                {
+                    SoundPool.Play("lose");
+                    ShowVsHint("LOST", now, 900);
+                }
+                else
+                {
+                    ShowVsHint("DRAW", now, 900);
+                }
+
+                break;
+
+            case MatchEventKind.MatchEnd:
+                ShowVersusResult(matchEvent.Winner);
+                break;
+        }
+    }
+
+    private void ShowVersusResult(int winner)
+    {
+        if (_match is null) return;
+
+        VsResultPanel.Visibility = Visibility.Visible;
+        VsCenterPanel.Opacity = 0;
+        VsBigHint.Opacity = 0;
+
+        VsResultTitle.Text = winner == 1 ? "YOU WIN" : "AI WINS";
+        VsResultDetail.Text = $"{_match.PlayerWins} : {_match.AiWins}";
+
+        SoundPool.Play(winner == 1 ? "win" : "lose");
+
+        Anim.RiseIn(VsResultTitle, 12, 300);
+        Anim.RiseIn(VsResultDetail, 12, 300, 90);
+        Anim.RiseIn(VsResultPanel, 10, 320);
+    }
+
+    private void HandleVersusEvent(GameEvent gameEvent, long now, bool isPlayer)
+    {
+        var board = isPlayer ? VsPlayerBoard : VsAiBoard;
+
+        switch (gameEvent.Kind)
+        {
+            case GameEventKind.Started:
+                _countdownShown = 0;
+                ShowVsHint("GO", now, 480);
+                SoundPool.Play("go");
+                break;
+
+            case GameEventKind.Ready:
+                _countdownShown = 0;
+                break;
+
+            case GameEventKind.Lock:
+                if (gameEvent.Lock is not { } result) break;
+
+                if (isPlayer) CascadeVersusPreviews();
+
+                if (result.Lines > 0)
+                {
+                    board.FlashRows(result.ClearedRows, result.Lines >= 4 ? 240 : 190);
+                    SoundPool.Play(result.Spin != SpinKind.None || result.Lines >= 4
+                        ? "clear_tetris"
+                        : "clear_line");
+                    if (result.B2b > 1) SoundPool.Play("clear_btb");
+
+                    if (isPlayer)
+                    {
+                        ShowVersusActionText(result, now);
+                        Anim.Pop(VsScoreText, 0.16, 180);
+                        Anim.Pop(VsLinesText, 0.18, 180);
+                    }
+                }
+                else if (result.Spin != SpinKind.None)
+                {
+                    SoundPool.Play("spin");
+                    if (isPlayer) ShowVersusActionText(result, now);
+                }
+
+                break;
+
+            case GameEventKind.Garbage:
+                // 垃圾压下来：闪一下警告条。
+                (isPlayer ? VsPlayerGarbage : VsAiGarbage).InvalidateVisual();
+                break;
+        }
+    }
+
+    private void ShowVersusActionText(LockResult result, long now)
+    {
+        var text = GameText.Describe(result);
+        if (text.Length == 0) return;
+
+        VsActionText.Text = text;
+        VsActionPanel.Opacity = 1;
+        _vsActionHideAtMs = now + 900;
+        Anim.Pop(VsActionText, 0.12, 170);
+    }
+
+    private void CascadeVersusPreviews()
+    {
+        for (var i = 0; i < _vsNextPreviews.Length; i++)
+            Anim.Pop(_vsNextPreviews[i], 0.10, 170, i * 28);
+    }
+
+    private void ShowVsHint(string text, long now, long durationMs)
+    {
+        VsBigHint.Text = text;
+        VsBigHint.Opacity = 1;
+        _vsHintHideAtMs = now + durationMs;
+
+        // 大提示期间把中间的 VS 块淡掉，不然"3/2/1/GO"会和 VS 叠在一起。
+        VsCenterPanel.Opacity = 0;
+    }
+
+    private void UpdateVsHint(long now)
+    {
+        if (VsBigHint.Opacity <= 0) return;
+
+        var remaining = _vsHintHideAtMs - now;
+        if (remaining <= 0)
+        {
+            VsBigHint.Opacity = 0;
+            if (VsResultPanel.Visibility != Visibility.Visible) VsCenterPanel.Opacity = 1;
+            return;
+        }
+
+        if (remaining < 180) VsBigHint.Opacity = remaining / 180.0;
+
+        if (VsActionPanel.Opacity > 0)
+        {
+            var actionRemaining = _vsActionHideAtMs - now;
+            VsActionPanel.Opacity = actionRemaining <= 0 ? 0 : Math.Min(1, actionRemaining / 260.0);
+        }
+    }
+
+    private void UpdateVsCountdown(long now)
+    {
+        if (_match is null) return;
+
+        var player = _match.Player;
+        if (player.State != PlayState.Ready) return;
+
+        var step = (int)Math.Ceiling(player.ReadyRemainingMs / (double)CountdownStepMs);
+        step = Math.Clamp(step, 1, 3);
+        if (step == _countdownShown) return;
+
+        _countdownShown = step;
+        ShowVsHint(step.ToString(), now, CountdownStepMs + 60);
+        SoundPool.Play("countdown");
+    }
+
+    private void UpdateVersusGarbageMeters(long now)
+    {
+        if (_match is null) return;
+
+        VsPlayerGarbage.InvalidateVisual();
+        VsAiGarbage.InvalidateVisual();
+    }
+
+    private void UpdateVersusHud()
+    {
+        if (_match is null) return;
+
+        VsLinesText.Text = _match.Player.Lines.ToString();
+        VsScoreText.Text = _match.Player.Score.ToString();
+        VsAiLinesText.Text = _match.Ai.Lines.ToString();
+        VsAiPpsText.Text = _match.Ai.Pps.ToString("0.00");
+        VsAiIncomingText.Text = _match.Ai.PendingGarbage.ToString();
+        VsRoundText.Text = $"ROUND {_match.RoundNo}";
+
+        var player = _match.Player;
+        VsHoldPreview.Kind = player.HoldPiece;
+        var queue = player.NextQueue;
+        for (var i = 0; i < _vsNextPreviews.Length; i++)
+            _vsNextPreviews[i].Kind = i < queue.Count ? queue[i] : null;
+    }
+
+    /// <summary>重开当前模式（对战要带着难度一起重开）。</summary>
+    private void RestartCurrent()
+    {
+        if (_mode == GameMode.Versus) StartVersus(_botLevel);
+        else StartGame(_mode);
+    }
+
     private void ShowMenu()
     {
         _running = false;
         _engine = null;
+        _match = null;
+        _bot = null;
         Board.Engine = null;
         Board.ResetEffects();
+        VsPlayerBoard.Engine = null;
+        VsAiBoard.Engine = null;
+        VsPlayerBoard.ResetEffects();
+        VsAiBoard.ResetEffects();
         GameRoot.Visibility = Visibility.Collapsed;
+        VersusRoot.Visibility = Visibility.Collapsed;
+        VersusPickRoot.Visibility = Visibility.Collapsed;
         SettingsRoot.Visibility = Visibility.Collapsed;
         AboutRoot.Visibility = Visibility.Collapsed;
         Anim.FadeIn(MenuRoot, 180);
@@ -762,8 +1274,14 @@ public partial class MainWindow : Window
     {
         Board.ShowGhost = _settings.ShowGhost;
         Board.ShowGrid = _settings.ShowGrid;
+        VsPlayerBoard.ShowGhost = _settings.ShowGhost;
+        VsPlayerBoard.ShowGrid = _settings.ShowGrid;
+        VsAiBoard.ShowGhost = _settings.ShowGhost;
+        VsAiBoard.ShowGrid = _settings.ShowGrid;
         BlockVisuals.CellLines = _settings.ShowCellLines;
         Board.InvalidateVisual();
+        VsPlayerBoard.InvalidateVisual();
+        VsAiBoard.InvalidateVisual();
     }
 
     /// <summary>默认键位的提示只在没改过键位时显示。</summary>
@@ -854,9 +1372,14 @@ public partial class MainWindow : Window
 
             if (_running)
             {
-                for (var i = 0; i < delta; i++) _engine.Update(1);
+                if (_match is not null) TickVersus((int)delta, now);
+                else
+                {
+                    for (var i = 0; i < delta; i++) _engine.Update(1);
 
-                foreach (var ev in _engine.DrainEvents()) HandleEvent(ev, now);
+                    foreach (var ev in _engine.DrainEvents()) HandleEvent(ev, now);
+                }
+
                 TrackMovementSound();
 
                 if (now - _hudAtMs >= 50)
@@ -866,12 +1389,20 @@ public partial class MainWindow : Window
                 }
             }
 
-            UpdateCountdown(now);
+            // 对战有自己的倒计时（两个场地同时走），别让单人那套再响一次音效。
+            if (_match is null) UpdateCountdown(now);
             UpdateEscapeHold(now);
 
             // 结束后仍然要推进特效，否则消行白光会永远停在场上。
             Board.Tick(now);
             Fx.Tick(now);
+
+            if (_match is not null)
+            {
+                VsPlayerBoard.Tick(now);
+                VsAiBoard.Tick(now);
+                UpdateVersusGarbageMeters(now);
+            }
         }
 
         Meteors.Tick(now);
@@ -1217,6 +1748,17 @@ public partial class MainWindow : Window
 
     private void UpdateHud()
     {
+        if (_mode == GameMode.Versus && _match is not null)
+        {
+            UpdateVersusHud();
+            return;
+        }
+
+        UpdateSoloHud();
+    }
+
+    private void UpdateSoloHud()
+    {
         if (_engine is null) return;
 
         var score = _engine.Score.ToString();
@@ -1321,7 +1863,7 @@ public partial class MainWindow : Window
         if (e.Key == Key.R && _engine is not null)
         {
             // 结束后按 R 就是"再来一局"。
-            StartGame(_mode);
+            RestartCurrent();
             e.Handled = true;
             return;
         }

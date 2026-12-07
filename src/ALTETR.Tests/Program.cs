@@ -68,6 +68,39 @@ internal static partial class Program
         TestPressDuringCountdown();
         TestReleaseDuringCountdown();
 
+        Section("对战：垃圾队列");
+        TestGarbageQueueBasic();
+        TestGarbageQueueCancel();
+        TestGarbageQueueWindup();
+        TestGarbageQueueWindupCap();
+        TestGarbageHoles();
+
+        Section("对战：场地垃圾");
+        TestBoardAddGarbage();
+
+        Section("对战：攻击表");
+        TestAttackTable();
+        TestAttackComboMultiplier();
+        TestAttackAllClear();
+        TestAttackB2bAndGarbageBonus();
+
+        Section("对战：引擎");
+        TestVersusReceivesGarbage();
+        TestVersusGarbageLiftsPiece();
+        TestVersusSendsAttack();
+        TestVersusCancelsFirst();
+        TestVersusOpenerPhaseDoublesCancel();
+        TestVersusGarbageTopOut();
+        TestVersusSurgeCharge();
+
+        Section("对战：比赛流程");
+        TestVersusMatchRounds();
+
+        Section("对战：AI");
+        TestBotPlaysWithinRules();
+        TestBotClearsLines();
+        TestBotHardBeatsEasy();
+
         Section("引擎：Zen 撤销");
         TestUndoRedo();
         TestUndoOnlyInZen();
