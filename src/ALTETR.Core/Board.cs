@@ -36,6 +36,9 @@ public sealed class Board
     /// <summary>这一格是不是垃圾行塞进来的。</summary>
     public bool IsGarbage(int x, int row) => _garbage[Index(x, row)];
 
+    /// <summary>自检用：把某个格子标记成垃圾。</summary>
+    public void MarkGarbage(int x, int row) => _garbage[Index(x, row)] = true;
+
     /// <summary>格子在场地外或已被占据，视为不可放置。</summary>
     public bool IsBlocked(int x, int row) =>
         !IsInside(x, row) || _cells[Index(x, row)] is not null;
@@ -92,13 +95,24 @@ public sealed class Board
         for (var src = TotalRows - 1; src >= 0; src--)
         {
             if (cleared.Contains(src)) continue;
-            if (dest != src) Array.Copy(_cells, Index(0, src), _cells, Index(0, dest), Width);
+
+            if (dest != src)
+            {
+                Array.Copy(_cells, Index(0, src), _cells, Index(0, dest), Width);
+                // 垃圾标记必须跟着格子一起下移，否则消完行之后整场的"哪些格是垃圾"
+                // 就和实际格子对不上了（玩家自己放的方块会染成垃圾色）。
+                Array.Copy(_garbage, Index(0, src), _garbage, Index(0, dest), Width);
+            }
+
             dest--;
         }
 
         for (; dest >= 0; dest--)
         for (var x = 0; x < Width; x++)
+        {
             _cells[Index(x, dest)] = null;
+            _garbage[Index(x, dest)] = false;
+        }
 
         return rows.Count;
     }

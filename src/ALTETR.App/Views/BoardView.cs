@@ -124,11 +124,17 @@ public sealed class BoardView : FrameworkElement
     }
 
     /// <summary>棋盘格哪几条边属于整块外轮廓：邻居是别的方块或空着时才算外沿。</summary>
-    /// <summary>同一"块"的判定：颜色相同，且都（不）是垃圾。</summary>
-    private static bool SameBlock(Board board, int x, int row, PieceKind kind, bool garbage)
+    /// <summary>
+    /// 同一"块"的判定：颜色相同，且都（不）是垃圾。
+    /// <paramref name="vertical"/> 为 true 时，垃圾格算"不同块"——
+    /// 这样垃圾垛的每一行之间都会留一条缝，一眼能数出压了几行；
+    /// 同一行内部仍然合并，不会变成一堆小方格。
+    /// </summary>
+    private static bool SameBlock(Board board, int x, int row, PieceKind kind, bool garbage, bool vertical)
     {
         if (board[x, row] != kind) return false;
-        return board.IsGarbage(x, row) == garbage;
+        if (board.IsGarbage(x, row) != garbage) return false;
+        return !(vertical && garbage);
     }
 
     private static BlockEdges BoardEdges(Board board, int x, int row, PieceKind kind, bool garbage)
@@ -142,10 +148,10 @@ public sealed class BoardView : FrameworkElement
         }
 
         var edges = BlockEdges.None;
-        if (x == 0 || !SameBlock(board, x - 1, row, kind, garbage)) edges |= BlockEdges.Left;
-        if (x == Board.Width - 1 || !SameBlock(board, x + 1, row, kind, garbage)) edges |= BlockEdges.Right;
-        if (row == 0 || !SameBlock(board, x, row - 1, kind, garbage)) edges |= BlockEdges.Top;
-        if (row == Board.TotalRows - 1 || !SameBlock(board, x, row + 1, kind, garbage)) edges |= BlockEdges.Bottom;
+        if (x == 0 || !SameBlock(board, x - 1, row, kind, garbage, vertical: false)) edges |= BlockEdges.Left;
+        if (x == Board.Width - 1 || !SameBlock(board, x + 1, row, kind, garbage, vertical: false)) edges |= BlockEdges.Right;
+        if (row == 0 || !SameBlock(board, x, row - 1, kind, garbage, vertical: true)) edges |= BlockEdges.Top;
+        if (row == Board.TotalRows - 1 || !SameBlock(board, x, row + 1, kind, garbage, vertical: true)) edges |= BlockEdges.Bottom;
         return edges;
     }
 

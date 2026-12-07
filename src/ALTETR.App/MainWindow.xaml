@@ -392,53 +392,81 @@
             </Grid>
 
             <!-- ================= 中间：回合 / 比分 / 提示 / 结算 ================= -->
-            <Grid Grid.Column="4" Width="170" Margin="14,0">
+            <Grid Grid.Column="4" Width="176" Margin="14,0">
                 <StackPanel VerticalAlignment="Center" x:Name="VsCenterPanel">
-                    <TextBlock x:Name="VsRoundText"
-                               Text="ROUND 1"
-                               HorizontalAlignment="Center"
-                               FontFamily="{x:Static local:AppFonts.Cjk}"
-                               FontSize="11"
-                               Foreground="{StaticResource DimBrush}" />
+                    <!-- 回合号 + 难度，一行读完 -->
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <TextBlock x:Name="VsRoundText"
+                                   Text="ROUND 1"
+                                   FontFamily="{x:Static local:AppFonts.Ui}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource DimBrush}"
+                                   VerticalAlignment="Center"
+                                   Typography.NumeralAlignment="Tabular" />
+                        <TextBlock Text="·"
+                                   Margin="6,0"
+                                   FontSize="11"
+                                   Foreground="{StaticResource PanelBorderBrush}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock x:Name="VsDifficultyText"
+                                   Text="NORMAL"
+                                   FontFamily="{x:Static local:AppFonts.Ui}"
+                                   FontSize="10"
+                                   Foreground="{StaticResource DimBrush}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+
                     <TextBlock Text="VS"
                                HorizontalAlignment="Center"
-                               Margin="0,2,0,0"
+                               Margin="0,4,0,0"
                                FontFamily="{x:Static local:AppFonts.Display}"
                                FontSize="26"
                                Foreground="{StaticResource PanelBorderBrush}" />
 
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
-                        <TextBlock Text="YOU"
-                                   FontFamily="{x:Static local:AppFonts.Cjk}"
+                    <!-- 比分：两行 pip 用同一个网格，左边标签各占一列，保证对齐 -->
+                    <Grid HorizontalAlignment="Center" Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="28" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0"
+                                   Text="YOU"
+                                   FontFamily="{x:Static local:AppFonts.Ui}"
                                    FontSize="10"
                                    Foreground="{StaticResource DimBrush}"
+                                   HorizontalAlignment="Right"
                                    VerticalAlignment="Center"
-                                   Margin="0,0,8,0" />
-                        <StackPanel x:Name="PlayerWinPips" Orientation="Horizontal" VerticalAlignment="Center" />
-                    </StackPanel>
+                                   Margin="0,0,10,0" />
+                        <StackPanel x:Name="PlayerWinPips"
+                                    Grid.Row="0" Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center" />
 
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
-                        <TextBlock Text="AI"
-                                   FontFamily="{x:Static local:AppFonts.Cjk}"
+                        <TextBlock Grid.Row="1" Grid.Column="0"
+                                   Text="AI"
+                                   FontFamily="{x:Static local:AppFonts.Ui}"
                                    FontSize="10"
                                    Foreground="{StaticResource DimBrush}"
+                                   HorizontalAlignment="Right"
                                    VerticalAlignment="Center"
-                                   Margin="0,0,8,0" />
-                        <StackPanel x:Name="AiWinPips" Orientation="Horizontal" VerticalAlignment="Center" />
-                    </StackPanel>
-
-                    <TextBlock x:Name="VsDifficultyText"
-                               Text="NORMAL"
-                               HorizontalAlignment="Center"
-                               Margin="0,12,0,0"
-                               FontSize="10"
-                               Foreground="{StaticResource DimBrush}" />
+                                   Margin="0,0,10,0" />
+                        <StackPanel x:Name="AiWinPips"
+                                    Grid.Row="1" Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center"
+                                    Margin="0,7,0,0" />
+                    </Grid>
                 </StackPanel>
 
                 <Viewbox HorizontalAlignment="Center"
                          VerticalAlignment="Center"
                          StretchDirection="DownOnly"
-                         MaxWidth="170"
+                         MaxWidth="176"
                          IsHitTestVisible="False">
                     <TextBlock x:Name="VsBigHint"
                                Margin="8,0"
@@ -456,13 +484,13 @@
                     <TextBlock x:Name="VsRoundPanelTitle"
                                Text="ROUND 1"
                                HorizontalAlignment="Center"
-                               FontFamily="{x:Static local:AppFonts.Cjk}"
+                               FontFamily="{x:Static local:AppFonts.Ui}"
                                FontSize="11"
                                Foreground="{StaticResource DimBrush}" />
                     <TextBlock x:Name="VsRoundPanelWinner"
                                Text="YOU WIN"
                                HorizontalAlignment="Center"
-                               Margin="0,8,0,0"
+                               Margin="0,10,0,0"
                                TextAlignment="Center"
                                TextWrapping="Wrap"
                                FontFamily="{x:Static local:AppFonts.Display}"
@@ -471,7 +499,7 @@
                     <TextBlock x:Name="VsRoundPanelScore"
                                Text="1 : 0"
                                HorizontalAlignment="Center"
-                               Margin="0,10,0,0"
+                               Margin="0,12,0,0"
                                FontSize="14"
                                Foreground="{StaticResource AccentBrush}"
                                Typography.NumeralAlignment="Tabular" />
@@ -498,7 +526,7 @@
                                Foreground="{StaticResource AccentBrush}" />
                     <StackPanel Orientation="Horizontal"
                                 HorizontalAlignment="Center"
-                                Margin="0,16,0,0">
+                                Margin="0,18,0,0">
                         <Button Content="RETRY"
                                 Style="{StaticResource MenuButton}"
                                 Click="OnVersusRetry"
@@ -515,7 +543,7 @@
                     </StackPanel>
                     <TextBlock Text="R 重开整场      Esc 返回菜单"
                                HorizontalAlignment="Center"
-                               Margin="0,12,0,0"
+                               Margin="0,14,0,0"
                                FontSize="10"
                                Foreground="{StaticResource DimBrush}" />
                 </StackPanel>

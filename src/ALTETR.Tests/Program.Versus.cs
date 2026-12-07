@@ -336,6 +336,37 @@ internal static partial class Program
         Assert(engine.CurrentPiece is not null, "应该正常生成下一个方块");
     }
 
+    private static void TestGarbageFlagsFollowClearRows()
+    {
+        // 回归：消行时垃圾标记没跟着格子一起下移的话，
+        // 玩家自己放的方块会被染成垃圾色（灰色），垃圾反而变成彩色。
+        var engine = new GameEngine(VersusConfig(), 61);
+        engine.Update(1);
+
+        // 第 39 行整行都是垃圾；第 37 行是一排普通方块（留空 8、9 两列）。
+        for (var x = 0; x < Board.Width; x++)
+        {
+            engine.Board[x, 39] = PieceKind.I;
+            engine.Board.MarkGarbage(x, 39);
+        }
+
+        for (var x = 0; x < Board.Width - 2; x++)
+            engine.Board[x, 37] = PieceKind.T;
+
+        Assert(engine.Board.IsGarbage(0, 39), "第 39 行应该是垃圾");
+        Assert(!engine.Board.IsGarbage(0, 37), "第 37 行不该是垃圾");
+
+        // 竖 I 补在最右一列，正好补满第 39 行 -> 只清这一行。
+        engine.DebugPlace(PieceKind.I, Rotation.R, Board.Width - 3, 36);
+        engine.DebugForceLock();
+        engine.DrainEvents();
+
+        // 清掉一行之后，原来的第 37 行（普通方块）落到第 38 行，必须还是"普通"。
+        Assert(engine.Board[0, 38] is not null, "第 37 行应该落到了第 38 行");
+        Assert(!engine.Board.IsGarbage(0, 38), "普通方块落下来之后不能变成垃圾色");
+        Assert(engine.Board[0, 39] is null, "空行落下来还应该是空的");
+    }
+
     private static void TestVersusEventsSurviveAFrame()
     {
         // 回归：引擎是 1ms 一步、界面一帧取一次事件。

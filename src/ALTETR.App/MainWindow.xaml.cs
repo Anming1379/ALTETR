@@ -659,6 +659,8 @@ public partial class MainWindow : Window
             AiWinPips.Children.Add(aiPip);
         }
 
+        TrimPipTail(_playerPips);
+        TrimPipTail(_aiPips);
         UpdateWinPips();
     }
 
@@ -669,6 +671,13 @@ public partial class MainWindow : Window
         Margin = new Thickness(0, 0, 4, 0),
         Background = (Brush)FindResource("PanelBorderBrush"),
     };
+
+    /// <summary>最后一个 pip 不要右边距，整排看起来才是齐的。</summary>
+    private static void TrimPipTail(IReadOnlyList<Border> pips)
+    {
+        for (var i = 0; i < pips.Count; i++)
+            pips[i].Margin = new Thickness(0, 0, i == pips.Count - 1 ? 0 : 4, 0);
+    }
 
     private void UpdateWinPips()
     {
