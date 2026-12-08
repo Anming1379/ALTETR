@@ -36,9 +36,7 @@ public sealed class GarbageMeter : FrameworkElement
 
     // 垃圾层
     private static readonly SolidColorBrush WaitingBrush = Frozen(Color.FromArgb(0xB8, 0xF9, 0xE2, 0xAF));
-    private static readonly SolidColorBrush WaitingTopBrush = Frozen(Color.FromArgb(0xE6, 0xFA, 0xEC, 0xC8));
     private static readonly SolidColorBrush ActiveBrush = Frozen(Color.FromRgb(0xF3, 0x8B, 0xA8));
-    private static readonly SolidColorBrush ActiveTopBrush = Frozen(Color.FromRgb(0xFF, 0xC4, 0xD3));
     private static readonly SolidColorBrush WindupBrush = Frozen(Color.FromRgb(0xF9, 0xE2, 0xAF));
     private static readonly SolidColorBrush SurfaceBrush = Frozen(Color.FromArgb(0xFF, 0xFA, 0xEC, 0xC8));
     private static readonly SolidColorBrush TickerBrush = Frozen(Color.FromArgb(0x9A, 0xF3, 0x8B, 0xA8));
@@ -71,8 +69,9 @@ public sealed class GarbageMeter : FrameworkElement
         var inner = height - pad * 2;
         if (inner <= 0) return;
 
+        // 无缝排列：一层就是一整条 slot 高，层与层之间不留缝。
         var slot = inner / MaxLines;
-        var barHeight = System.Math.Max(2, slot - 1);
+        var barHeight = System.Math.Max(1, slot);
 
         var y = height - pad;
         var drawn = 0;
@@ -92,18 +91,11 @@ public sealed class GarbageMeter : FrameworkElement
 
                     var isHead = i == 0;
                     var fill = isHead && headActive ? ActiveBrush : WaitingBrush;
-                    var top = isHead && headActive ? ActiveTopBrush : WaitingTopBrush;
 
                     dc.DrawRectangle(fill, null, new Rect(1, y, width - 2, barHeight));
-                    // 砖顶提亮 1px，和场地里的垃圾行一个质感
-                    dc.DrawRectangle(top, null, new Rect(1, y, width - 2, 1));
-
-                    y -= 1;
                     drawn++;
                 }
 
-                // 段与段之间再拉开一点，能数出"几批"
-                if (i < segments.Length - 1) y -= 3;
                 if (y < pad) break;
             }
 

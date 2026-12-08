@@ -171,20 +171,36 @@ public sealed class GameEngine
 
     public int ClutchCount => _clutchCount;
 
-    /// <summary>待落垃圾行数（界面用它画警告条）。</summary>
-    public int PendingGarbage => _garbage.Pending;
+    /// <summary>
+    /// 待落垃圾行数（界面用它画警告条）。
+    /// 正在一行一行滚进来、但还没压到场地上的那部分也算在内 ——
+    /// 它们同样能被抵消，所以必须一起显示。
+    /// </summary>
+    public int PendingGarbage => _garbage.Pending + _rollRemaining;
 
     /// <summary>垃圾多到危险了。</summary>
-    public bool GarbageIsDanger => _garbage.IsDanger;
+    public bool GarbageIsDanger => PendingGarbage >= GarbageQueue.DangerThreshold;
 
     /// <summary>B2B Charging 攒着的 Surge 行数。</summary>
     public int SurgeLines => _surge;
 
-    /// <summary>待落垃圾的分段（界面画警告条用）。</summary>
-    public int[] PendingGarbageSegments => _garbage.Segments;
+    /// <summary>待落垃圾的分段（界面画警告条用）。正在滚入的那批排在最前面。</summary>
+    public int[] PendingGarbageSegments
+    {
+        get
+        {
+            var queued = _garbage.Segments;
+            if (_rollRemaining <= 0) return queued;
 
-    /// <summary>待落垃圾的倒计时进度：1 = 刚收到，0 = 马上落下。</summary>
-    public double GarbageTimerFraction => _garbage.TimerFraction;
+            var result = new int[queued.Length + 1];
+            result[0] = _rollRemaining;
+            queued.CopyTo(result, 1);
+            return result;
+        }
+    }
+
+    /// <summary>待落垃圾的倒计时进度：1 = 刚收到，0 = 马上落下（正在滚入时直接算 0）。</summary>
+    public double GarbageTimerFraction => _rollRemaining > 0 ? 0 : _garbage.TimerFraction;
 
     /// <summary>队首那批垃圾还要再放几块才会压下来。</summary>
     public int GarbagePiecesRemaining => _garbage.PiecesRemaining;
@@ -441,12 +457,14 @@ public sealed class GameEngine
 
         _elapsedMs += deltaMs;
 
-        UpdateGarbageRoll(deltaMs);
-        if (_state != PlayState.Playing) return;
-
         UpdateHorizontal(deltaMs);
         UpdateFall(deltaMs);
         UpdateLock(deltaMs);
+
+        // 垃圾放在最后压：同一毫秒里"正好要落地"和"正好消行"撞上时，
+        // 先让这一手的消行去抵消，别让垃圾抢在前头落地。
+        if (_state != PlayState.Playing) return;
+        UpdateGarbageRoll(deltaMs);
     }
 
     /// <summary>
@@ -473,8 +491,8 @@ public sealed class GameEngine
 
         Emit(GameEventKind.Garbage, value: lines);
         _rollRemaining = lines;
-        _rollTimer = 0;
-        UpdateGarbageRoll(0);
+        // 第一行也等一个间隔：TETR.IO 是 garbageare = 5 帧，压下来之前还来得及抵消。
+        _rollTimer = GarbageRollMs;
     }
 
     /// <summary>对手送来垃圾行。先入队，延迟到了才真的压下来。</summary>
@@ -933,10 +951,34 @@ public sealed class GameEngine
 
         // Opener Phase：前 14 个方块期间抵消翻倍。
         var cancelPower = InOpenerPhase ? attack * 2 : attack;
-        var cancelled = _garbage.Cancel(cancelPower);
+        var cancelled = CancelGarbage(cancelPower);
 
         var sent = attack - Math.Min(cancelled, attack);
         if (sent > 0) Emit(GameEventKind.Attack, result, sent);
+    }
+
+    /// <summary>
+    /// 用攻击抵消待落垃圾，返回实际吃掉的量。
+    ///
+    /// 先吃队列里的（还没开始落），再吃"正在一行一行滚进来、但还没压到场地上的"这部分 ——
+    /// 后者以前吃不到，于是出现"垃圾刚开始落的瞬间消行也抵消不掉"的 bug。
+    /// 已经压到场地上的行没法退回去，所以不在抵消范围内。
+    /// </summary>
+    public int CancelGarbage(int attack)
+    {
+        if (attack <= 0) return 0;
+
+        var cancelled = _garbage.Cancel(attack);
+        var left = attack - cancelled;
+
+        if (left > 0 && _rollRemaining > 0)
+        {
+            var take = Math.Min(left, _rollRemaining);
+            _rollRemaining -= take;
+            cancelled += take;
+        }
+
+        return cancelled;
     }
 
     /// <summary>垃圾真的压下来：整垛上移，当前方块跟着上移；顶不上去就判负。</summary>

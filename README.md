@@ -167,6 +167,7 @@ installer\build.ps1 -Version 0.2.0
 | 舍入 | DOWN（向下取整）——TETRA LEAGUE / ZEN 用这种，QUICK PLAY 才用概率舍入 |
 | B2B Charging | 链生效期间每次攻击 +1；到 4 连开始蓄 Surge（4 行起，每多一级 +1），链断了一次性砸出去 |
 | Garbage Special Bonus | 四消 / Spin 清掉垃圾行，额外固定 +1（不吃倍率） |
+| 抵消窗口 | 队列里的、以及**正在一行一行滚入但还没压到场地上的**垃圾都能被抵消；已经落地的退不回去 |
 | Opener Phase | 前 14 块方块，抵消翻倍 |
 | All Clear | +5 行，并额外 +2 B2B |
 | 单次攻击容量 | **最多 16 行**：拆成 4 段 × 4 行，超出的直接丢掉（TETR.IO 的 Windup 就是这么截断的） |

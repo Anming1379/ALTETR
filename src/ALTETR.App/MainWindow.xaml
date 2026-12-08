@@ -410,44 +410,16 @@
                                FontSize="26"
                                Foreground="{StaticResource PanelBorderBrush}" />
 
-                    <!-- 比分：两行 pip 用同一个网格，左边标签各占一列，保证对齐 -->
-                    <Grid HorizontalAlignment="Center" Margin="0,16,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="44" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <TextBlock Grid.Row="0" Grid.Column="0"
-                                   Text="YOU"
-                                   FontFamily="{x:Static local:AppFonts.Ui}"
-                                   FontSize="10"
-                                   Foreground="{StaticResource DimBrush}"
-                                   HorizontalAlignment="Right"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,12,0" />
+                    <!-- 比分：两排无缝方块，只有赢下的格子点亮 -->
+                    <StackPanel HorizontalAlignment="Center" Margin="0,16,0,0">
                         <StackPanel x:Name="PlayerWinPips"
-                                    Grid.Row="0" Grid.Column="1"
                                     Orientation="Horizontal"
-                                    VerticalAlignment="Center" />
-
-                        <TextBlock Grid.Row="1" Grid.Column="0"
-                                   Text="AI"
-                                   FontFamily="{x:Static local:AppFonts.Ui}"
-                                   FontSize="10"
-                                   Foreground="{StaticResource DimBrush}"
-                                   HorizontalAlignment="Right"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,12,0" />
+                                    HorizontalAlignment="Center" />
                         <StackPanel x:Name="AiWinPips"
-                                    Grid.Row="1" Grid.Column="1"
                                     Orientation="Horizontal"
-                                    VerticalAlignment="Center"
-                                    Margin="0,7,0,0" />
-                    </Grid>
+                                    HorizontalAlignment="Center"
+                                    Margin="0,6,0,0" />
+                    </StackPanel>
 
                     <!-- 打出去的伤害：+4 是我打给对面，-3 是对面打给我 -->
                     <TextBlock x:Name="VsAttackText"

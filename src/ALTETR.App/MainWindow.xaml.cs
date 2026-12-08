@@ -676,19 +676,19 @@ public partial class MainWindow : Window
         UpdateWinPips();
     }
 
+    /// <summary>比分格：横着的长方形，互相不留缝，连成一条整块。</summary>
     private Border NewPip() => new()
     {
-        Width = 9,
+        Width = 12,
         Height = 9,
-        Margin = new Thickness(0, 0, 4, 0),
+        Margin = new Thickness(0),
         Background = (Brush)FindResource("PanelBorderBrush"),
     };
 
-    /// <summary>最后一个 pip 不要右边距，整排看起来才是齐的。</summary>
+    /// <summary>无缝排列：所有格子都不留边距，拼成一整条。</summary>
     private static void TrimPipTail(IReadOnlyList<Border> pips)
     {
-        for (var i = 0; i < pips.Count; i++)
-            pips[i].Margin = new Thickness(0, 0, i == pips.Count - 1 ? 0 : 4, 0);
+        foreach (var pip in pips) pip.Margin = new Thickness(0);
     }
 
     private void UpdateWinPips()

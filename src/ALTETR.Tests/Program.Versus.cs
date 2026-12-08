@@ -213,7 +213,10 @@ internal static partial class Program
         }
 
         LockBottomPiece(engine);
-        Assert(engine.PendingGarbage == 0, "放够了应该压上垃圾");
+        Assert(engine.PendingGarbage == 3, "刚触发滚入时，3 行还挂在待落里（第一行要等一个间隔）");
+
+        engine.Update(GameEngine.GarbageRollMs * 4);
+        Assert(engine.PendingGarbage == 0, "滚完之后应该全部压上垃圾");
         Assert(engine.Board.IsGarbage(0, Board.TotalRows - 1) || engine.Board.IsGarbage(1, Board.TotalRows - 1),
             "垃圾行应该带着垃圾标记压进来");
 
@@ -424,11 +427,73 @@ internal static partial class Program
         LockBottomPiece(engine);
         LockBottomPiece(engine);
 
-        Assert(CountGarbageRows(engine) == 1, $"触发的那一刻应该只滚进 1 行，实际 {CountGarbageRows(engine)}");
-        Assert(engine.PendingGarbage == 0, "队列已经交给滚入了，不该还挂在待落里");
+        Assert(CountGarbageRows(engine) == 0, "触发的那一刻还没落，要等一个间隔");
+        Assert(engine.PendingGarbage == 6, $"正在滚入的 6 行也要算进待落里，实际 {engine.PendingGarbage}");
+
+        engine.Update(GameEngine.GarbageRollMs + 1);
+        Assert(CountGarbageRows(engine) == 1, $"一个间隔之后滚进 1 行，实际 {CountGarbageRows(engine)}");
+        Assert(engine.PendingGarbage == 5, $"还剩 5 行在滚，实际 {engine.PendingGarbage}");
 
         engine.Update(GameEngine.GarbageRollMs * 10);
         Assert(CountGarbageRows(engine) == 6, $"滚完之后应该 6 行都在，实际 {CountGarbageRows(engine)}");
+        Assert(engine.PendingGarbage == 0, "滚完就不该还有待落");
+    }
+
+    private static void TestGarbageRollCanBeCancelled()
+    {
+        // 垃圾已经开始一行一行滚进来、还没压到场地上的部分，同样要能被抵消。
+        var engine = new GameEngine(VersusConfig(), 64);
+        engine.Update(1);
+
+        engine.ReceiveGarbage(6);
+        LockBottomPiece(engine);
+        LockBottomPiece(engine);
+
+        engine.Update(GameEngine.GarbageRollMs + 1);
+        Assert(CountGarbageRows(engine) == 1, "先滚进 1 行");
+        Assert(engine.PendingGarbage == 5, $"还剩 5 行，实际 {engine.PendingGarbage}");
+
+        var cancelled = engine.CancelGarbage(3);
+        Assert(cancelled == 3, $"应该能抵消 3 行，实际 {cancelled}");
+        Assert(engine.PendingGarbage == 2, $"抵消后还剩 2 行，实际 {engine.PendingGarbage}");
+
+        engine.Update(GameEngine.GarbageRollMs * 6);
+        Assert(CountGarbageRows(engine) == 3, $"只该再落 2 行，总共 3 行，实际 {CountGarbageRows(engine)}");
+        Assert(engine.PendingGarbage == 0, "不该有剩");
+    }
+
+    private static void TestQuadCancelsRollingGarbage()
+    {
+        // 端到端：垃圾刚开始滚，这时打四消，剩下的滚入行要被吃干净。
+        var engine = new GameEngine(VersusConfig(), 65);
+        engine.Update(1);
+        engine.DebugSkipOpener();
+
+        engine.ReceiveGarbage(6);
+        LockBottomPiece(engine);
+        LockBottomPiece(engine);
+        engine.Update(GameEngine.GarbageRollMs + 1);   // 已经压了 1 行，剩 5 行在滚
+        Assert(engine.PendingGarbage == 5, $"应剩 5 行，实际 {engine.PendingGarbage}");
+
+        // 铺 4 行留一条竖井，竖直 I 补满 → 四消（攻击 4）
+        var bottom = Board.TotalRows - 1;
+        for (var row = bottom - 3; row <= bottom; row++)
+        for (var x = 0; x < Board.Width; x++)
+            engine.Board[x, row] = PieceKind.T;
+
+        for (var row = bottom - 3; row <= bottom; row++)
+            engine.Board[Board.Width - 1, row] = null;
+
+        engine.DebugPlace(PieceKind.I, Rotation.R, Board.Width - 3, bottom - 3);
+        engine.DebugForceLock();
+
+        var events = engine.DrainEvents();
+        Assert(events.Any(e => e.Kind == GameEventKind.Attack || e.Kind == GameEventKind.Lock),
+            "四消应该产生攻击");
+        Assert(engine.PendingGarbage == 0, $"四消应把滚入的 5 行吃掉，实际还剩 {engine.PendingGarbage}");
+
+        engine.Update(GameEngine.GarbageRollMs * 6);
+        Assert(engine.PendingGarbage == 0, "不该再有垃圾落下来");
     }
 
     private static void TestSingleLineComboDealsDamage()
