@@ -307,7 +307,8 @@ public partial class MainWindow : Window
 
         for (var guard = 0; guard < 40 && !_match.IsOver; guard++)
         {
-            loser.ReceiveGarbage(20);
+            // 直接压垃圾：走队列的话要"再放两块"才会落，挂机的对手永远不会死。
+            loser.DebugApplyGarbage(20);
 
             for (var t = 0; t < 3000 && _match.Phase == MatchPhase.Round; t++)
             {
@@ -478,6 +479,7 @@ public partial class MainWindow : Window
         Anim.ZoomIn(GameRoot, 0.97, 260);
         Meteors.SetLevel(MeteorGameLevel);
         ResultPanel.Visibility = Visibility.Collapsed;
+        SoloResultLayer.Visibility = Visibility.Collapsed;
         Fx.Reset();
 
         ResultDim.BeginAnimation(UIElement.OpacityProperty, null);
@@ -747,17 +749,27 @@ public partial class MainWindow : Window
     /// <summary>
     /// 结算幕布：90% 黑先淡进来把画面压下去，文字再浮上来，沉浸感强一点。
     /// </summary>
+    /// <summary>幕布的世代号：淡出动画的回调只在"还是最新那一次"时才真的收起。</summary>
+    private int _scrimToken;
+
     private void ShowScrim(bool show)
     {
+        var token = ++_scrimToken;
+
         if (show)
         {
-            VsScrim.Visibility = Visibility.Visible;
+            VsResultLayer.Visibility = Visibility.Visible;
             Anim.FadeIn(VsScrim, 220);
             return;
         }
 
-        if (VsScrim.Visibility != Visibility.Visible) return;
-        Anim.FadeOut(VsScrim, 150, () => VsScrim.Visibility = Visibility.Collapsed);
+        if (VsResultLayer.Visibility != Visibility.Visible) return;
+
+        // 上一轮的淡出回调可能还在路上，别让它把刚亮起来的幕布又收回去。
+        Anim.FadeOut(VsScrim, 150, () =>
+        {
+            if (token == _scrimToken) VsResultLayer.Visibility = Visibility.Collapsed;
+        });
     }
 
     /// <summary>每回合打完的中场结算：停 1.8 秒，告诉玩家这局谁赢、比分多少。</summary>
@@ -781,10 +793,13 @@ public partial class MainWindow : Window
         VsCenterPanel.Opacity = 0;
         VsBigHint.Opacity = 0;
 
+        VsRoundPanelRule.Fill = VsRoundPanelWinner.Foreground;
+
         ShowScrim(true);
-        Anim.RiseIn(VsRoundPanelTitle, 8, 240, 120);
-        Anim.RiseIn(VsRoundPanelWinner, 12, 300, 200);
-        Anim.RiseIn(VsRoundPanelScore, 10, 280, 290);
+        Anim.RiseIn(VsRoundPanelTitle, 10, 260, 140);
+        Anim.RiseIn(VsRoundPanelWinner, 18, 380, 220);
+        Anim.FadeIn(VsRoundPanelRule, 260);
+        Anim.RiseIn(VsRoundPanelScore, 14, 340, 330);
 
         // 整场已经打完的话，声音交给最终结算页，别响两遍。
         if (!_match.IsOver)
@@ -807,10 +822,13 @@ public partial class MainWindow : Window
 
         SoundPool.Play(winner == 1 ? "win" : "lose");
 
+        VsResultRule.Fill = VsResultTitle.Foreground;
+
         ShowScrim(true);
-        Anim.RiseIn(VsResultTitle, 14, 340, 160);
-        Anim.RiseIn(VsResultDetail, 12, 320, 280);
-        Anim.RiseIn(VsResultPanel, 10, 320);
+        Anim.RiseIn(VsResultTag, 10, 280, 140);
+        Anim.RiseIn(VsResultTitle, 20, 420, 220);
+        Anim.FadeIn(VsResultRule, 300);
+        Anim.RiseIn(VsResultDetail, 14, 340, 340);
     }
 
     private void HandleVersusEvent(GameEvent gameEvent, long now, bool isPlayer)
@@ -1063,6 +1081,8 @@ public partial class MainWindow : Window
         VersusPickRoot.Visibility = Visibility.Collapsed;
         SettingsRoot.Visibility = Visibility.Collapsed;
         AboutRoot.Visibility = Visibility.Collapsed;
+        SoloResultLayer.Visibility = Visibility.Collapsed;
+        ShowScrim(false);
         Anim.FadeIn(MenuRoot, 180);
         Meteors.SetLevel(MeteorMenuLevel);
         PlayMenuIntro();
@@ -1977,10 +1997,11 @@ public partial class MainWindow : Window
             ResultDetail.Text = $"{engine.Lines} LINES      {engine.Score} POINTS";
         }
 
-        // 让消行闪光先播完，再把结算面板浮上来；同时把场地压暗一点。
+        // 让消行闪光先播完，再把结算面板浮上来；同时把画面压到 90% 黑。
+        SoloResultLayer.Visibility = Visibility.Visible;
         ResultDim.BeginAnimation(
             UIElement.OpacityProperty,
-            new DoubleAnimation(0, 0.45, TimeSpan.FromMilliseconds(300))
+            new DoubleAnimation(0, 0.9, TimeSpan.FromMilliseconds(320))
             {
                 BeginTime = TimeSpan.FromMilliseconds(200),
             });
@@ -1988,9 +2009,9 @@ public partial class MainWindow : Window
         ResultPanel.Visibility = Visibility.Visible;
         ResultPanel.Opacity = 1;
         ResultPanel.RenderTransform = Transform.Identity;
-        Anim.RiseIn(ResultTitle, 18, 300, 300);
-        Anim.RiseIn(ResultDetail, 12, 300, 390);
-        Anim.RiseIn(ResultHint, 8, 300, 470);
+        Anim.RiseIn(ResultTitle, 20, 380, 220);
+        Anim.RiseIn(ResultDetail, 14, 320, 340);
+        Anim.RiseIn(ResultHint, 10, 300, 430);
         Board.InvalidateVisual();
     }
 
