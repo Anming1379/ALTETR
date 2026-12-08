@@ -808,13 +808,20 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 把标题拆成一个个独立的字母，逐字炸开入场（结算页用）。
+    /// 把标题拆成一个个独立的字母，逐字从下往上"排"出来（结算页用）。
+    ///
+    /// 每个字母外面套一个裁切框（ClipToBounds + 贴顶），字母自己从框底下滑上来，
+    /// 露一条就往上走一条 —— 全程没有缩放、没有透明度闪烁，边缘永远是硬的。
     /// </summary>
     private List<TextBlock> SplashTitle(Panel host, string text, Brush brush, double fontSize,
-        double startDelayMs, double staggerMs = 18)
+        double startDelayMs, double staggerMs = 24)
     {
         host.Children.Clear();
         var letters = new List<TextBlock>();
+
+        // 滑行距离给足一整个行高（比字高的部分会被裁切框吃掉），
+        // 这样无论字体度量怎么变，起始状态都一定是"完全看不见"。
+        var distance = fontSize * 1.5;
 
         foreach (var ch in text)
         {
@@ -824,15 +831,21 @@ public partial class MainWindow : Window
                 FontFamily = AppFonts.Display,
                 FontSize = fontSize,
                 Foreground = brush,
-                Opacity = 0,
             };
 
-            host.Children.Add(letter);
+            var clip = new Border
+            {
+                ClipToBounds = true,
+                Child = letter,
+                VerticalAlignment = VerticalAlignment.Top,
+            };
+
+            host.Children.Add(clip);
             letters.Add(letter);
         }
 
         for (var i = 0; i < letters.Count; i++)
-            Anim.Splash(letters[i], startDelayMs + i * staggerMs);
+            Anim.MaskSlide(letters[i], startDelayMs + i * staggerMs, distance);
 
         return letters;
     }

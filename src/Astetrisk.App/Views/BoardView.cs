@@ -137,8 +137,8 @@ public sealed class BoardView : FrameworkElement
             _cellFlashes.Add(new CellFlash(x, y, _now, LockFlashMs));
     }
 
-    /// <summary>落地曝光的时长（前 40% 保持全白，后面急收）。</summary>
-    public const long LockFlashMs = 170;
+    /// <summary>落地曝光的时长（前 25% 保持高亮，后面急收）。</summary>
+    public const long LockFlashMs = 150;
 
     private static double EaseOutCubic(double t)
     {
@@ -369,32 +369,47 @@ public sealed class BoardView : FrameworkElement
         }
 
         // 锁定闪光（落地曝光）。
-        foreach (var flash in _cellFlashes)
+        //
+        // 同一次落下的所有格子合成一个几何一次性填色：分开画的话，相邻格子的矩形
+        // 会互相重叠（要盖住描边就必须多铺），重叠处 alpha 叠加，格缝会显出一条
+        // 更亮的线，看起来像裂开。合并成一个几何就只有一层。
+        foreach (var group in _cellFlashes.GroupBy(flash => (flash.Start, flash.Duration)))
         {
-            var screenRow = flash.Row - Board.VisibleTopRow;
-            if (screenRow < 0 || screenRow >= Board.VisibleRows) continue;
+            var progress = Math.Clamp(
+                (double)(_now - group.Key.Start) / group.Key.Duration, 0, 1);
 
-            var progress = Math.Clamp((double)(_now - flash.Start) / flash.Duration, 0, 1);
-
-            // 前 40% 保持纯白（"喀"地一下整块过曝），后面三次方急收，
-            // 尾巴干干净净，不会留一片灰。
-            var exposure = progress < 0.4
+            // 前 25% 保持高位（"喀"地一下整块提亮），后面三次方急收，
+            // 尾巴干干净净，不会留一片灰。峰值不拉满 255：整块纯白会像挖了一个洞。
+            var exposure = progress < 0.25
                 ? 1
-                : Math.Pow(1 - (progress - 0.4) / 0.6, 3);
-            var alpha = (byte)Math.Clamp(Math.Round(255 * exposure), 0, 255);
+                : Math.Pow(1 - (progress - 0.25) / 0.75, 3);
+            var alpha = (byte)Math.Clamp(Math.Round(226 * exposure), 0, 255);
             if (alpha == 0) continue;
 
-            // 描边是跨格子边界画的（中心线两边各半个笔宽），
-            // 所以闪白要往外多铺一点，连描边一起吃掉，否则格子缝里会留一圈原色。
-            var bleed = 1.0;
-            var left = Math.Max(originX, originX + flash.X * cell - bleed);
-            var top = Math.Max(originY, originY + screenRow * cell - bleed);
-            var right = Math.Min(originX + boardWidth, originX + (flash.X + 1) * cell + bleed);
-            var bottom = Math.Min(originY + boardHeight, originY + (screenRow + 1) * cell + bleed);
-            if (right <= left || bottom <= top) continue;
+            var geometry = new GeometryGroup { FillRule = FillRule.Nonzero };
+            var added = false;
 
-            var brush = Frozen(Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF));
-            dc.DrawRectangle(brush, null, new Rect(left, top, right - left, bottom - top));
+            foreach (var flash in group)
+            {
+                var screenRow = flash.Row - Board.VisibleTopRow;
+                if (screenRow < 0 || screenRow >= Board.VisibleRows) continue;
+
+                // 描边是跨格子边界画的（中心线两边各半个笔宽），所以闪白要往外多铺一点，
+                // 连描边一起吃掉，否则格子缝里会留一圈原色。
+                var bleed = 1.0;
+                var left = Math.Max(originX, originX + flash.X * cell - bleed);
+                var top = Math.Max(originY, originY + screenRow * cell - bleed);
+                var right = Math.Min(originX + boardWidth, originX + (flash.X + 1) * cell + bleed);
+                var bottom = Math.Min(originY + boardHeight, originY + (screenRow + 1) * cell + bleed);
+                if (right <= left || bottom <= top) continue;
+
+                geometry.Children.Add(new RectangleGeometry(new Rect(left, top, right - left, bottom - top)));
+                added = true;
+            }
+
+            if (!added) continue;
+
+            dc.DrawGeometry(Frozen(Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF)), null, geometry);
         }
 
         // 消行闪光（整行白色擦除）。

@@ -38,6 +38,7 @@ public partial class App : Application
         else if (e.Args.Contains("--smoke-zen")) RunSmoke(window, "zen");
         else if (e.Args.Contains("--smoke-zen-open")) RunSmoke(window, "zen-open");
         else if (e.Args.Contains("--smoke-versus")) RunSmoke(window, "versus");
+        else if (e.Args.Contains("--smoke-versus-end-early")) RunSmoke(window, "versus-end-early");
         else if (e.Args.Contains("--smoke-versus-end")) RunSmoke(window, "versus-end");
         else if (e.Args.Contains("--smoke-versus-pick")) RunSmoke(window, "versus-pick");
         else if (e.Args.Contains("--smoke-versus-esc")) RunSmoke(window, "versus-esc");
@@ -191,6 +192,14 @@ public partial class App : Application
                 await Task.Delay(800);
                 window.ShowVersusPickForSmoke();
                 await Task.Delay(600);
+                break;
+
+            case "versus-end-early":
+                await Task.Delay(600);
+                window.StartVersusForSmoke(Astetrisk.Core.Ai.BotLevel.Hard);
+                await Task.Delay(600);
+                window.FinishVersusForSmoke();
+                await Task.Delay(340);      // 排字动画进行到一半
                 break;
 
             case "versus-end":

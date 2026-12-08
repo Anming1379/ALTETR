@@ -67,42 +67,27 @@ public static class Anim
     private static IEasingFunction HardEase() => new QuinticEase { EasingMode = EasingMode.EaseOut };
 
     /// <summary>
-    /// 逐字炸开的入场：字号从大一点点压回正常、位置从下方猛地上来、不透明度线性"啪"一下到位。
-    /// 全程不回弹 —— 回弹（BackEase）看着软绵绵的，这里要的是干脆。
+    /// 遮罩上滑：字母从自己的裁切框下方滑进来。
+    ///
+    /// 要求外面套一个 ClipToBounds 的容器 —— 动画只挪位置，不缩放、不改透明度，
+    /// 所以露出来的永远是笔直的笔画边缘（排字感，不是"弹出来的贴纸"）。
+    /// <paramref name="distance"/> 给足够大就行（比字高就行，多余的部分被裁掉）。
     /// </summary>
-    public static void Splash(FrameworkElement element, double delayMs = 0, double from = 10, double milliseconds = 125)
+    public static void MaskSlide(
+        FrameworkElement element, double delayMs, double distance, double milliseconds = 280)
     {
-        var translate = new TranslateTransform(0, from);
-        var scale = new ScaleTransform(1.14, 1.14);
-        var group = new TransformGroup();
-        group.Children.Add(scale);
-        group.Children.Add(translate);
-        element.RenderTransform = group;
-        element.RenderTransformOrigin = new Point(0.5, 0.5);
-        element.Visibility = Visibility.Visible;
-        element.Opacity = 1;
+        if (distance <= 0) return;
 
-        var begin = TimeSpan.FromMilliseconds(delayMs);
-        var duration = TimeSpan.FromMilliseconds(milliseconds);
-
-        // 不透明度：线性、只用一半时长，字几乎是一瞬间出现的（"砍"进来的感觉）。
-        element.BeginAnimation(
-            UIElement.OpacityProperty,
-            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(milliseconds * 0.45))
-            {
-                BeginTime = begin,
-            });
+        var translate = new TranslateTransform(0, distance);
+        element.RenderTransform = translate;
 
         translate.BeginAnimation(
             TranslateTransform.YProperty,
-            new DoubleAnimation(from, 0, duration) { BeginTime = begin, EasingFunction = HardEase() });
-
-        scale.BeginAnimation(
-            ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(1.14, 1, duration) { BeginTime = begin, EasingFunction = HardEase() });
-        scale.BeginAnimation(
-            ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(1.14, 1, duration) { BeginTime = begin, EasingFunction = HardEase() });
+            new DoubleAnimation(distance, 0, TimeSpan.FromMilliseconds(milliseconds))
+            {
+                BeginTime = TimeSpan.FromMilliseconds(delayMs),
+                EasingFunction = new QuinticEase { EasingMode = EasingMode.EaseOut },
+            });
     }
 
     public static void GrowLine(FrameworkElement element, double milliseconds = 150, double delayMs = 0)
