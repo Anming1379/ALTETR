@@ -65,7 +65,7 @@ public sealed class VersusBot
     /// <summary>开局到第一次按键等多久（会被重力上限压住，见下面的 Delay）。</summary>
     public int ThinkMs => _level switch
     {
-        BotLevel.Easy => 1300,
+        BotLevel.Easy => 1600,
         BotLevel.Normal => 340,
         BotLevel.Hard => 100,
         _ => 340,
@@ -74,7 +74,7 @@ public sealed class VersusBot
     /// <summary>两次按键之间的间隔。</summary>
     public int ActionMs => _level switch
     {
-        BotLevel.Easy => 300,
+        BotLevel.Easy => 380,
         BotLevel.Normal => 78,
         BotLevel.Hard => 28,
         _ => 78,
@@ -83,7 +83,7 @@ public sealed class VersusBot
     // 真实等待时间：再慢也不能慢过重力。否则方块在它还没想完／没走完的时候就掉下去锁住了，
     // 会出现"AI 把自己玩死"。重力越快，它就自动跟着快。
     private int ThinkDelay => Math.Max(40, Math.Min(ThinkMs, _engine.Config.GravityMsPerCell * 2));
-    private int ActionDelay => Math.Max(14, Math.Min(ActionMs, _engine.Config.GravityMsPerCell / 3));
+    private int ActionDelay => Math.Max(14, Math.Min(ActionMs, _engine.Config.GravityMsPerCell / 2));
 
     public void Update(int deltaMs)
     {

@@ -23,3 +23,6 @@ desktop.ini
 
 # 旧版音效（改用 NAudio 之前的预处理产物，已不参与构建）
 assets/sound/old/
+
+# 本机临时笔记
+1.TXT

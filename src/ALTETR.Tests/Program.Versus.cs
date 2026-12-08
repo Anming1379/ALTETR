@@ -529,8 +529,9 @@ internal static partial class Program
                 if (engine.State == PlayState.Finished) break;
             }
 
-            Assert(bot.PlanCount > 10, $"{level} 的 AI 应该至少规划过 10 个方块，实际 {bot.PlanCount}");
-            Assert(engine.PiecesPlaced > 10, $"{level} 的 AI 应该放下不少方块，实际 {engine.PiecesPlaced}");
+            // EASY 现在慢到 0.35 PPS（30 秒约 10 块），门槛按最慢那档给。
+            Assert(bot.PlanCount >= 8, $"{level} 的 AI 应该至少规划过 8 个方块，实际 {bot.PlanCount}");
+            Assert(engine.PiecesPlaced >= 8, $"{level} 的 AI 应该放下不少方块，实际 {engine.PiecesPlaced}");
             Assert(engine.PiecesPlaced > 0 && engine.PiecesPlaced < 400, "方块数应在合理范围");
         }
     }

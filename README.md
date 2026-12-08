@@ -169,11 +169,11 @@ installer\build.ps1 -Version 0.2.0
 
 | 难度 | 思考时长 | 按键间隔 | 3 分钟能消（实测） |
 |---|---|---|---|
-| EASY | 1300 ms | 300 ms | 27 行 / 0.44 PPS |
+| EASY | 1600 ms | 380 ms | 24 行 / 0.35 PPS |
 | NORMAL | 340 ms | 78 ms | 121 行 / 1.70 PPS |
 | HARD | 100 ms | 28 ms | 380 行 / 5.32 PPS |
 
-思考与按键时间都会被**重力**压住（`think ≤ 重力×2`、`action ≤ 重力/3`）：重力调得再快，
+思考与按键时间都会被**重力**压住（`think ≤ 重力×2`、`action ≤ 重力/2`）：重力调得再快，
 AI 也不会因为"还没想完方块就掉下去了"把自己玩死。
 
 表格里的数字可以用基准命令自己跑：`dotnet run --project src/ALTETR.Tests -- botbench`。
