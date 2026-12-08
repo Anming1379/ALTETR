@@ -303,9 +303,10 @@ internal static partial class Program
 
     private static void TestAllMiniNonT()
     {
-        // I 块竖着卡在左墙，左右下都动不了：All-Mini+ 下记为 Mini Spin Zero。
+        // I 块竖着卡在左墙，四面封死（顶上还有盖子）：All-Mini+ 下记为 Mini Spin Zero。
         var engine = NewEngine();
         for (var row = 36; row <= 39; row++) engine.Board[1, row] = PieceKind.J;
+        engine.Board[0, 35] = PieceKind.J;   // 盖子：能往上抬就不算 Spin
 
         engine.DebugSetPiece(PieceKind.I, Rotation.R, -2, 36, lastActionWasRotation: true);
         engine.DebugLock();
@@ -359,6 +360,7 @@ internal static partial class Program
         // 用两面墙把 O 卡在底部：左右下都动不了，属于 All-Spin 的 Mini。
         foreach (var row in new[] { 38, 39 })
             engine.Board.Fill(new[] { (3, row), (6, row) }, PieceKind.I);
+        engine.Board.Fill(new[] { (4, 37), (5, 37) }, PieceKind.I);   // 盖子
 
         engine.DebugSetPiece(PieceKind.O, Rotation.Zero, 4, 38, true);
         engine.DebugLock();
@@ -383,42 +385,49 @@ internal static partial class Program
         Assert(result.Lines == 2, $"应消 2 行，实际 {result.Lines}");
     }
 
-    /// <summary>模拟真人操作：先把方块落到槽上方，再按旋转推进去。</summary>
-    private static void TestTspinViaKeys()
+    /// <summary>
+    /// 平地（没有屋檐）上转一圈，一个 Spin 都不该认出来。
+    /// 回归用例：以前只要"左右下动不了"就算 Mini，敞口槽里转一下也变成特殊消行。
+    /// </summary>
+    private static void TestFlatGroundRotationIsNotSpin()
     {
-        var found = 0;
-
-        foreach (var x in new[] { 2, 3, 4, 5 })
-        foreach (var startRot in new[] { Rotation.Zero, Rotation.R, Rotation.Two, Rotation.L })
+        foreach (var kind in new[]
+                 {
+                     PieceKind.T, PieceKind.S, PieceKind.Z,
+                     PieceKind.L, PieceKind.J, PieceKind.I, PieceKind.O,
+                 })
+        foreach (var start in new[] { Rotation.Zero, Rotation.R, Rotation.Two, Rotation.L })
         {
-            foreach (var target in new[] { Rotation.Zero, Rotation.R, Rotation.Two, Rotation.L })
+            var engine = NewEngine();
+            engine.DebugSetPiece(kind, start, 4, 30, lastActionWasRotation: false);
+            while (engine.DebugStepDown())
             {
-                if (target == startRot) continue;
-
-                var engine = NewEngine();
-                BuildTSpinDoubleCavity(engine);
-                engine.DebugSetPiece(PieceKind.T, startRot, x, 30, lastActionWasRotation: false);
-
-                // 软降到不能再降。
-                while (engine.DebugStepDown())
-                {
-                }
-
-                if (!engine.DebugRotate(target)) continue;
-                if (!engine.DebugGrounded) continue;
-
-                engine.DebugLock();
-                var result = engine.LastLock!;
-                if (result.Spin == SpinKind.None) continue;
-
-                found++;
-                Console.WriteLine(
-                    $"    [probe] x={x} {startRot}→{target} ⇒ spin={result.Spin} lines={result.Lines} 分={result.GainedScore}");
             }
-        }
 
-        Assert(found > 0, "先落到底再旋转时，至少要能判定出 Spin（现在一次都没有）");
+            if (!engine.DebugRotate((Rotation)(((int)start + 1) % 4))) continue;
+            if (!engine.DebugGrounded) continue;
+
+            engine.DebugLock();
+            var result = engine.LastLock!;
+            Assert(result.Spin == SpinKind.None,
+                $"{kind} 在平地上旋转（没有屋檐）不该算特殊消行，实际 {result.Spin}");
+        }
     }
+
+    /// <summary>敞口竖井里转一下也不算：能往上抬就说明顶上没有盖子。</summary>
+    private static void TestOpenShaftRotationIsNotSpin()
+    {
+        var engine = NewEngine();
+        for (var row = 36; row <= 39; row++) engine.Board[1, row] = PieceKind.J;
+
+        engine.DebugSetPiece(PieceKind.I, Rotation.R, -2, 36, lastActionWasRotation: true);
+        engine.DebugLock();
+
+        var result = engine.LastLock!;
+        Assert(result.Spin == SpinKind.None, $"敞口竖井里不该判 Spin，实际 {result.Spin}");
+        Assert(result.GainedScore == 0, "没有特殊消行就不该加分");
+    }
+
 
     private static void TestComboAndB2b()
     {

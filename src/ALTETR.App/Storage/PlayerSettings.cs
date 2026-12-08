@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text.Json;
 
 namespace Altetr.App.Storage;
@@ -73,6 +73,11 @@ public static class AppStorage
 
     private static string ResolveDirectory()
     {
+        // 自检/截图用的进程绝不碰玩家存档：它们会模拟按键、改键位、写记录。
+        // （之前 --smoke-keys 把左移绑成了 Q，装完游戏就成了 QDWS。）
+        if (IsSmokeRun())
+            return Path.Combine(Path.GetTempPath(), "ALTETR-smoke");
+
         try
         {
             var baseDirectory = AppContext.BaseDirectory;
@@ -85,6 +90,14 @@ public static class AppStorage
         }
 
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ALTETR");
+    }
+
+    private static bool IsSmokeRun()
+    {
+        foreach (var arg in Environment.GetCommandLineArgs())
+            if (arg.StartsWith("--smoke", StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
     }
 
     public static T Load<T>(string fileName, Func<T> fallback) where T : class

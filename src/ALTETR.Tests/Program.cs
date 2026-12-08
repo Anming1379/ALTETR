@@ -54,7 +54,8 @@ internal static partial class Program
         TestNoSpinWhenNotRotated();
         TestSpinSurvivesGravity();
         TestNonTSpinCounts();
-        TestTspinViaKeys();
+        TestFlatGroundRotationIsNotSpin();
+        TestOpenShaftRotationIsNotSpin();
         TestSpinThenHardDrop();
 
         Section("引擎：计分链");

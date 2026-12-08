@@ -1052,7 +1052,10 @@ public sealed class GameEngine
     {
         if (!_lastActionWasRotation) return SpinKind.None;
 
-        if (piece.Kind == PieceKind.T)
+        // TETR.IO 的角判定有个前提：这一块必须**已经压住**（不能往下掉了）。
+        // 还能继续掉就说明是在半空中转出来的，哪怕撞巧有 3 个角被占，
+        // 那也只是"转了一下"，没有屋檐就不是 T-Spin。
+        if (piece.Kind == PieceKind.T && !CanShift(cells, 0, 1))
         {
             var (front, back) = TSpinCorners(piece);
             var frontCount = front.Count(c => _board.IsBlocked(c.X, c.Y));
@@ -1071,11 +1074,17 @@ public sealed class GameEngine
         return IsImmobile(cells) ? SpinKind.Mini : SpinKind.None;
     }
 
-    /// <summary>不可移动检测：左、右、下三个方向都不能动。</summary>
+    /// <summary>
+    /// 不可移动检测：上、下、左、右**四个方向**都不能动。
+    ///
+    /// 上面那一条是关键 —— 能往上抬就说明顶上没有盖子（没有屋檐），
+    /// 这种"在敞口槽里转一下"不该算特殊消行（TETR.IO 的 all-mini 也是这么判的）。
+    /// </summary>
     private bool IsImmobile((int X, int Y)[] cells)
     {
         return !CanShift(cells, -1, 0)
                && !CanShift(cells, 1, 0)
+               && !CanShift(cells, 0, -1)
                && !CanShift(cells, 0, 1);
     }
 
