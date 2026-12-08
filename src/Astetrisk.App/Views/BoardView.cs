@@ -137,8 +137,8 @@ public sealed class BoardView : FrameworkElement
             _cellFlashes.Add(new CellFlash(x, y, _now, LockFlashMs));
     }
 
-    /// <summary>落地曝光的时长。</summary>
-    public const long LockFlashMs = 120;
+    /// <summary>落地曝光的时长（前 40% 保持全白，后面急收）。</summary>
+    public const long LockFlashMs = 170;
 
     private static double EaseOutCubic(double t)
     {
@@ -376,16 +376,25 @@ public sealed class BoardView : FrameworkElement
 
             var progress = Math.Clamp((double)(_now - flash.Start) / flash.Duration, 0, 1);
 
-            // 落地曝光：前 25% 保持接近全白（"喀"地一下），后面飞快收干净。
-            var exposure = progress < 0.25
+            // 前 40% 保持纯白（"喀"地一下整块过曝），后面三次方急收，
+            // 尾巴干干净净，不会留一片灰。
+            var exposure = progress < 0.4
                 ? 1
-                : Math.Pow(1 - (progress - 0.25) / 0.75, 3);
-            var alpha = (byte)Math.Clamp(Math.Round(238 * exposure), 0, 255);
+                : Math.Pow(1 - (progress - 0.4) / 0.6, 3);
+            var alpha = (byte)Math.Clamp(Math.Round(255 * exposure), 0, 255);
             if (alpha == 0) continue;
 
+            // 描边是跨格子边界画的（中心线两边各半个笔宽），
+            // 所以闪白要往外多铺一点，连描边一起吃掉，否则格子缝里会留一圈原色。
+            var bleed = 1.0;
+            var left = Math.Max(originX, originX + flash.X * cell - bleed);
+            var top = Math.Max(originY, originY + screenRow * cell - bleed);
+            var right = Math.Min(originX + boardWidth, originX + (flash.X + 1) * cell + bleed);
+            var bottom = Math.Min(originY + boardHeight, originY + (screenRow + 1) * cell + bleed);
+            if (right <= left || bottom <= top) continue;
+
             var brush = Frozen(Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF));
-            dc.DrawRectangle(brush, null,
-                new Rect(originX + flash.X * cell + 1, originY + screenRow * cell + 1, cell - 2, cell - 2));
+            dc.DrawRectangle(brush, null, new Rect(left, top, right - left, bottom - top));
         }
 
         // 消行闪光（整行白色擦除）。

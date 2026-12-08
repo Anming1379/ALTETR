@@ -108,7 +108,7 @@ public partial class App : Application
                 await Task.Delay(2300);
                 window.SimulateKey(System.Windows.Input.Key.S, down: true);
                 window.SimulateKey(System.Windows.Input.Key.S, down: false);
-                await Task.Delay(45);
+                await Task.Delay(35);
                 break;
 
             case "undo":

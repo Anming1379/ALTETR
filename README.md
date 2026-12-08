@@ -36,22 +36,23 @@ DisableProgramGroupPage / DisableReadyPage / DisableFinishedPage` 全部关掉�
 （永远指向最新补丁版，当前 10.0.15，约 60 MB）下载并 `/install /quiet /norestart` 静默装上，
 需要提权时自动走一次 `runas`；下载或安装失败才弹提示让人手动装。
 
-**图标**：源图 `D:\Anmin\Pictures\AbsentMotion\新项目 2.png`，用
-`powershell -File _tools\make_icon.ps1 -Source <png> -Target src\Astetrisk.App\app.ico` 生成。
-流程是去白底 → 裁正方形 → 分步降采样（1080→540→270→…→目标尺寸，比一次大倍率缩更保笔画）
-→ 小尺寸 unsharp 锐化（≤32 用 1.35、48 用 0.85）→ 16/24/32/48/64/128/256 七帧写 ICO。
+**图标**：源图 `assets\Astetrisk.png`，用
+`python _tools\make_icon.py assets\Astetrisk.png src\Astetrisk.App\app.ico` 生成。
 
-`≤ 64` 用 BMP(DIB) 帧、`> 64` 用 PNG 帧——资源管理器在部分系统上对 PNG 帧支持不稳，
-DIB 最保险。注意原图是 `Astetrisk` 六个字母，16 / 32 px 时每个字母只剩 2~3 px，
-**物理上无法清晰**；48 px 起可读，128 / 256 完全清楚。
-如果哪天想让 16~64 换一个简化标记，脚本留了开关：
+一次出 10 帧：`16 / 20 / 24 / 32 / 40 / 48 / 64 / 96 / 128 / 256`，每个尺寸都单独缩，
+不是拿一张大图硬缩（explorer 列表、任务栏、标题栏要的都是真实尺寸的帧）。
 
-```powershell
-# 16~64 用首字母 A 的矢量笔画（任意尺寸都清楚），128/256 仍用原图
-_tools\make_icon.ps1 -Source <png> -Target src\Astetrisk.App\app.ico -Mark A
-# 16~64 用 T 方块
-_tools\make_icon.ps1 -Source <png> -Target src\Astetrisk.App\app.ico -Mark T
-```
+两套构图：
+
+- `40` 及以上：原图整张（圆角底板 + 背景星芒 + 字样）
+- `32` 及以下：**色块底板 + 撑满宽度的字样**。原图整张缩到 16px 时 "ATK" 只有 3px 高，
+  糊成一条灰；改成底板（色值、圆角比例照抄原图）+ 原图里真实抠出来的字样放大，
+  只放大不拉伸，小尺寸才真的看得清。`--plain` 可以强制所有尺寸都用原图。
+
+缩法是**一半一半地降采样**（1080→540→270→…→目标尺寸），比一次性大倍率缩更保笔画；
+`≤ 24` 再补一点 unsharp。`≤ 64` 写 BMP(DIB) 帧、`> 64` 写 PNG 帧——资源管理器在
+部分系统上对 PNG 帧支持不稳，DIB 最稳。
+
 csproj 里同时配了 `ApplicationIcon`（exe / 快捷方式读它）和 `<Resource Include="app.ico" />`
 + `Window.Icon="app.ico"`（标题栏 / 任务栏读的是窗口图标，光有 exe 图标不够）。
 
