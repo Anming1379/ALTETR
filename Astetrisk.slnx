@@ -1,0 +1,7 @@
+﻿<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Astetrisk.App/Astetrisk.App.csproj" />
+    <Project Path="src/Astetrisk.Core/Astetrisk.Core.csproj" />
+    <Project Path="src/Astetrisk.Tests/Astetrisk.Tests.csproj" />
+  </Folder>
+</Solution>

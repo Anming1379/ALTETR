@@ -1,6 +1,7 @@
-﻿# ALTETR
+﻿# Λstetrisk
 
 仿 TETR.IO 的离线俄罗斯方块（C# / .NET 10 / WPF），包含 **40 Lines**、**Zen** 与 **VS AI**（对战 AI）三个模式。
+（项目名 / 程序文件名是 `Astetrisk`，游戏里显示的标题是 `Λstetrisk`。）
 
 ## 环境
 
@@ -11,7 +12,7 @@
 ## 运行
 
 ```
-dotnet run --project src/ALTETR.App
+dotnet run --project src/Astetrisk.App
 ```
 
 ## 分发
@@ -20,15 +21,15 @@ dotnet run --project src/ALTETR.App
 
 ```
 powershell -File installer/build.ps1 -Version 0.2.0
-  dist\ALTETR-0.2.0-setup.exe     -- 一键安装包（3.3 MB，框架依赖）
-  dist\ALTETR-0.2.0-portable.zip  -- 便携版（68 MB，自包含 .NET）
+  dist\Astetrisk-0.2.0-setup.exe     -- 一键安装包（3.3 MB，框架依赖）
+  dist\Astetrisk-0.2.0-portable.zip  -- 便携版（68 MB，自包含 .NET）
 ```
 
 **一键安装包**：窗口是 `WizardStyle=modern dark includetitlebar hidebevels` +
 `WizardBackColor=#11111b`，和游戏同一套暗色；`SetupIconFile` 用同一个图标，标题栏也跟着换。
 双击就开始装，没有任何"下一步"——`DisableWelcomePage / DisableDirPage /
 DisableProgramGroupPage / DisableReadyPage / DisableFinishedPage` 全部关掉，只剩进度条。
-装到 `%LOCALAPPDATA%\Programs\ALTETR`（不需要管理员），自动创建桌面和开始菜单快捷方式，
+装到 `%LOCALAPPDATA%\Programs\Astetrisk`（不需要管理员），自动创建桌面和开始菜单快捷方式，
 装完直接启动。启动前 `PrepareToInstall` 会检查 .NET 10 桌面运行时（查 `%ProgramFiles%\dotnet`、
 `%LOCALAPPDATA%\Microsoft\dotnet` 等位置的 `Microsoft.WindowsDesktop.App\10.*`），
 缺了就通过 urlmon 的 `URLDownloadToFileW` 从 `https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe`
@@ -36,59 +37,59 @@ DisableProgramGroupPage / DisableReadyPage / DisableFinishedPage` 全部关掉�
 需要提权时自动走一次 `runas`；下载或安装失败才弹提示让人手动装。
 
 **图标**：源图 `D:\Anmin\Pictures\AbsentMotion\新项目 2.png`，用
-`powershell -File _tools\make_icon.ps1 -Source <png> -Target src\ALTETR.App\app.ico` 生成。
+`powershell -File _tools\make_icon.ps1 -Source <png> -Target src\Astetrisk.App\app.ico` 生成。
 流程是去白底 → 裁正方形 → 分步降采样（1080→540→270→…→目标尺寸，比一次大倍率缩更保笔画）
 → 小尺寸 unsharp 锐化（≤32 用 1.35、48 用 0.85）→ 16/24/32/48/64/128/256 七帧写 ICO。
 
 `≤ 64` 用 BMP(DIB) 帧、`> 64` 用 PNG 帧——资源管理器在部分系统上对 PNG 帧支持不稳，
-DIB 最保险。注意原图是 `ALTETR` 六个字母，16 / 32 px 时每个字母只剩 2~3 px，
+DIB 最保险。注意原图是 `Astetrisk` 六个字母，16 / 32 px 时每个字母只剩 2~3 px，
 **物理上无法清晰**；48 px 起可读，128 / 256 完全清楚。
 如果哪天想让 16~64 换一个简化标记，脚本留了开关：
 
 ```powershell
 # 16~64 用首字母 A 的矢量笔画（任意尺寸都清楚），128/256 仍用原图
-_tools\make_icon.ps1 -Source <png> -Target src\ALTETR.App\app.ico -Mark A
+_tools\make_icon.ps1 -Source <png> -Target src\Astetrisk.App\app.ico -Mark A
 # 16~64 用 T 方块
-_tools\make_icon.ps1 -Source <png> -Target src\ALTETR.App\app.ico -Mark T
+_tools\make_icon.ps1 -Source <png> -Target src\Astetrisk.App\app.ico -Mark T
 ```
 csproj 里同时配了 `ApplicationIcon`（exe / 快捷方式读它）和 `<Resource Include="app.ico" />`
 + `Window.Icon="app.ico"`（标题栏 / 任务栏读的是窗口图标，光有 exe 图标不够）。
 
 **便携版**：解压即用，自带 .NET 运行时，目标机器什么都不用装。包里有一个空文件 `portable.flag`，
 程序启动时看到它就把存档写到自己旁边的 `data\` 目录（`AppStorage.ResolveDirectory`），
-删掉 `data` 就等于恢复出厂设置；没有这个标记文件时仍然写 `%LOCALAPPDATA%\ALTETR`。
+删掉 `data` 就等于恢复出厂设置；没有这个标记文件时仍然写 `%LOCALAPPDATA%\Astetrisk`。
 
 ## 测试
 
 核心逻辑全部有无依赖的控制台断言，不需要测试框架：
 
 ```
-dotnet run --project src/ALTETR.Tests            # 全部断言（踢墙表 / 形状 / 7-Bag / 场地 / 引擎）
-dotnet run --project src/ALTETR.Tests -- demo    # 控制台自动打一局 40 Lines
+dotnet run --project src/Astetrisk.Tests            # 全部断言（踢墙表 / 形状 / 7-Bag / 场地 / 引擎）
+dotnet run --project src/Astetrisk.Tests -- demo    # 控制台自动打一局 40 Lines
 ```
 
-界面自检（本机截图不可靠时用，输出到 `%TEMP%\altetr-smoke-*.png`）：
+界面自检（本机截图不可靠时用，输出到 `%TEMP%\astetrisk-smoke-*.png`）：
 
 ```
-dotnet run --project src/ALTETR.App -- --smoke           # 开局并注入一次硬降
-dotnet run --project src/ALTETR.App -- --smoke-menu      # 主菜单
-dotnet run --project src/ALTETR.App -- --smoke-settings  # 设置页（并拨一格滑条验证存档）
-dotnet run --project src/ALTETR.App -- --smoke-finish    # 结算面板
-dotnet run --project src/ALTETR.App -- --smoke-undo      # Zen 硬降后撤销
-dotnet run --project src/ALTETR.App -- --smoke-fx        # 四消粒子特效定格
-dotnet run --project src/ALTETR.App -- --smoke-hold      # 长按移动（验证每格一次音效）
-dotnet run --project src/ALTETR.App -- --smoke-cells     # 每格描边模式
-dotnet run --project src/ALTETR.App -- --smoke-about     # 关于面板
-dotnet run --project src/ALTETR.App -- --smoke-keys      # 改键链路（按下 Q 后 MoveLeft=Q，菜单提示隐藏）
-dotnet run --project src/ALTETR.App -- --smoke-hover     # 标题悬停态（变色 + 下划线 + 副标题换词）
-dotnet run --project src/ALTETR.App -- --smoke-versus-pick # AI 难度选择页
-dotnet run --project src/ALTETR.App -- --smoke-versus    # 对战开局（跑过倒计时，AI 已落子）
-dotnet run --project src/ALTETR.App -- --smoke-versus-end # 整场打到 0:7（AI 赢）的结算画面
-dotnet run --project src/ALTETR.App -- --smoke-versus-win # 整场打到 7:0（玩家赢）的结算画面
-dotnet run --project src/ALTETR.App -- --smoke-versus-round # 单回合结束的中场结算页
-dotnet run --project src/ALTETR.App -- --smoke-versus-esc # 对战里长按 Esc 的提示
-dotnet run --project src/ALTETR.App -- --smoke-countdown # 开局 3-2-1 倒计时
-dotnet run --project src/ALTETR.App -- --smoke-menu-early# 菜单入场动画中途
+dotnet run --project src/Astetrisk.App -- --smoke           # 开局并注入一次硬降
+dotnet run --project src/Astetrisk.App -- --smoke-menu      # 主菜单
+dotnet run --project src/Astetrisk.App -- --smoke-settings  # 设置页（并拨一格滑条验证存档）
+dotnet run --project src/Astetrisk.App -- --smoke-finish    # 结算面板
+dotnet run --project src/Astetrisk.App -- --smoke-undo      # Zen 硬降后撤销
+dotnet run --project src/Astetrisk.App -- --smoke-fx        # 四消粒子特效定格
+dotnet run --project src/Astetrisk.App -- --smoke-hold      # 长按移动（验证每格一次音效）
+dotnet run --project src/Astetrisk.App -- --smoke-cells     # 每格描边模式
+dotnet run --project src/Astetrisk.App -- --smoke-about     # 关于面板
+dotnet run --project src/Astetrisk.App -- --smoke-keys      # 改键链路（按下 Q 后 MoveLeft=Q，菜单提示隐藏）
+dotnet run --project src/Astetrisk.App -- --smoke-hover     # 标题悬停态（变色 + 下划线 + 副标题换词）
+dotnet run --project src/Astetrisk.App -- --smoke-versus-pick # AI 难度选择页
+dotnet run --project src/Astetrisk.App -- --smoke-versus    # 对战开局（跑过倒计时，AI 已落子）
+dotnet run --project src/Astetrisk.App -- --smoke-versus-end # 整场打到 0:7（AI 赢）的结算画面
+dotnet run --project src/Astetrisk.App -- --smoke-versus-win # 整场打到 7:0（玩家赢）的结算画面
+dotnet run --project src/Astetrisk.App -- --smoke-versus-round # 单回合结束的中场结算页
+dotnet run --project src/Astetrisk.App -- --smoke-versus-esc # 对战里长按 Esc 的提示
+dotnet run --project src/Astetrisk.App -- --smoke-countdown # 开局 3-2-1 倒计时
+dotnet run --project src/Astetrisk.App -- --smoke-menu-early# 菜单入场动画中途
 ```
 
 ## 打包
@@ -98,7 +99,7 @@ installer\build.cmd            # 默认 0.1.0
 installer\build.ps1 -Version 0.2.0
 ```
 
-产物：`dist\ALTETR-<版本>-setup.exe`（按用户安装，无需管理员权限；安装前检测 .NET 10 桌面运行时）。
+产物：`dist\Astetrisk-<版本>-setup.exe`（按用户安装，无需管理员权限；安装前检测 .NET 10 桌面运行时）。
 
 ## 按键（默认，对齐 TETR.IO）
 
@@ -205,7 +206,7 @@ combo   0  1  2  3  4  5  6  7  8  9  10 ...
 思考与按键时间都会被**重力**压住（`think ≤ 重力×2`、`action ≤ 重力/2`）：重力调得再快，
 AI 也不会因为"还没想完方块就掉下去了"把自己玩死。
 
-表格里的数字可以用基准命令自己跑：`dotnet run --project src/ALTETR.Tests -- botbench`。
+表格里的数字可以用基准命令自己跑：`dotnet run --project src/Astetrisk.Tests -- botbench`。
 
 对战固定重力 400 ms/格（约 Engaging 档），不用 Clutch（生成位被占即顶出）。
 
@@ -228,13 +229,13 @@ AI 也不会因为"还没想完方块就掉下去了"把自己玩死。
 ## 目录
 
 ```
-src/ALTETR.Core       纯逻辑：场地、形状、7-Bag、踢墙表、引擎、计分
+src/Astetrisk.Core       纯逻辑：场地、形状、7-Bag、踢墙表、引擎、计分
   GarbageQueue.cs     垃圾队列（延迟 / 抵消 / Windup 拆段）
   Attack.cs           对战攻击表（基础值 / Combo 乘法 / B2B / All Clear）
   VersusMatch.cs      一场 1v1：双引擎 + 局分 + 回升
   Ai/VersusBot.cs     对战 AI（枚举落点 + 启发式打分 + 按键节奏）
-src/ALTETR.App        WPF 表现层：自绘场地、HUD、设置、音效池、存档
-src/ALTETR.Tests      控制台断言 + 演示局 AI
+src/Astetrisk.App        WPF 表现层：自绘场地、HUD、设置、音效池、存档
+src/Astetrisk.Tests      控制台断言 + 演示局 AI
 _tools/gen_kicks.js   由 teti 的 kicks.js 生成 KickTables.g.cs
 _tools/convert_audio.ps1  把 assets/sound 里的 ogg/mp3 转成游戏用的 PCM wav
 _reference/teti/      取数用的 teti 原始文件（不参与构建）
@@ -306,7 +307,7 @@ assets/               字体与音效（构建时链接到输出目录）
   每条都有英文名 + 中文说明，其它界面保持英文。底部 `RESET` 一键恢复默认。
 - **主菜单按钮**：竖排等宽，依次上浮入场。底部一行中文提示
   「WASD移动，↑↓←→旋转，shift更换并储存方块，Esc退出」，自定义过键位后自动隐藏。
-- **关于面板**：点主菜单的 `ALTETR` 标题打开。标题悬停时明确告诉玩家可点——文字从常规色
+- **关于面板**：点主菜单的 `Astetrisk` 标题打开。标题悬停时明确告诉玩家可点——文字从常规色
   渐变到青色强调色（160ms 缓出）、下方淡入一条 2px 强调色下划线（那条线常驻占位、透明度
   0↔1，所以不会顶动下面的按钮）、副标题 `OFFLINE TETRIS` 换成 `点击查看关于 / ABOUT`。
   面板里显示作者 `Anming_cat`、
@@ -348,4 +349,4 @@ Finesse 统计、Stride Mode、回放、Cheese/Backfire、DCD 与 IRS/IHS 缓冲
 代码由 AI 协助开发；游戏机制参考 TETR.IO 的公开行为，**不含任何官方素材**——
 字体用的是 Archivo 与 Material Symbols（各自遵循 OFL / Apache-2.0），音效为自制/免费素材转换而来。
 
-如有 bug 请到 [Issues](https://github.com/Anming1379/ALTETR/issues) 反馈。
+如有 bug 请到 [Issues](https://github.com/Anming1379/Astetrisk/issues) 反馈。

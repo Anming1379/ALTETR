@@ -1,5 +1,5 @@
 ﻿param(
-    [string]$Version = "0.3.9",
+    [string]$Version = "0.4.0",
     [switch]$SkipPublish
 )
 
@@ -9,10 +9,10 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-Write-Host "== ALTETR 打包 $Version =="
+Write-Host "== Astetrisk 打包 $Version =="
 
 # 构建前先杀掉正在运行的实例，否则 exe 会被占用。
-Get-Process -Name 'ALTETR' -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process -Name 'Astetrisk' -ErrorAction SilentlyContinue | Stop-Process -Force
 
 function Publish-App {
     param([string]$Output, [bool]$SelfContained)
@@ -20,7 +20,7 @@ function Publish-App {
     if (Test-Path $Output) { Remove-Item $Output -Recurse -Force }
 
     $args = @(
-        'publish', 'src/ALTETR.App/ALTETR.App.csproj',
+        'publish', 'src/Astetrisk.App/Astetrisk.App.csproj',
         '-c', 'Release', '-r', 'win-x64',
         "--self-contained", $(if ($SelfContained) { 'true' } else { 'false' }),
         '-p:PublishSingleFile=true',
@@ -49,7 +49,7 @@ $iscc = @(
 if (-not $iscc) { throw "找不到 ISCC.exe，请安装 Inno Setup 6" }
 
 Write-Host "-- Inno Setup 编译（一键安装版）"
-& $iscc "/DAppVersion=$Version" "installer\ALTETR.iss"
+& $iscc "/DAppVersion=$Version" "installer\Astetrisk.iss"
 if ($LASTEXITCODE -ne 0) { throw "ISCC 编译失败" }
 
 # ---------------------------------------------------------------- 便携版（自包含，解压即用）
@@ -68,13 +68,13 @@ if (Test-Path 'dist/publish-portable') {
 
     # 文件名保持纯 ASCII，压缩包里的中文文件名在部分解压工具下会乱码。
     $readme = @(
-        'ALTETR 便携版',
+        'Astetrisk 便携版',
         '',
         '1. 整个文件夹可以随意移动、放进 U 盘，不需要安装。',
         '2. 自带 .NET 运行时，目标机器不需要另外装 .NET。',
         '3. 存档（设置 / 最好成绩）写在同目录的 data 文件夹里，',
         '   删掉 data 就等于恢复出厂设置。',
-        '4. 双击 ALTETR.exe 开始游戏。',
+        '4. 双击 Astetrisk.exe 开始游戏。',
         '',
         '操作：A/D 移动  W 软降  S 硬降  Shift 暂存',
         '      ←/→/↑ 旋转  R 重开  长按 Esc 1 秒回菜单',
@@ -84,7 +84,7 @@ if (Test-Path 'dist/publish-portable') {
 }
 
 $portableDir = 'dist/publish-portable'
-$zip = Join-Path $root "dist/ALTETR-$Version-portable.zip"
+$zip = Join-Path $root "dist/Astetrisk-$Version-portable.zip"
 
 if (Test-Path $portableDir) {
     if (Test-Path $zip) { Remove-Item $zip -Force }
@@ -110,5 +110,5 @@ function Report {
 }
 
 Write-Host "完成:"
-Report (Join-Path $root "dist/ALTETR-$Version-setup.exe")
+Report (Join-Path $root "dist/Astetrisk-$Version-setup.exe")
 if (Test-Path $zip) { Report $zip }

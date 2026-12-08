@@ -1,0 +1,437 @@
+﻿using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using Astetrisk.Core;
+using Astetrisk.App.Rendering;
+
+namespace Astetrisk.App.Views;
+
+/// <summary>
+/// 场地渲染：自绘 10x20 可见区、网格、已固定方块、幽灵块、当前方块与消行/锁定闪光。
+/// 只在主循环里每帧调用 InvalidateVisual，绘制开销全部落在 DrawingContext 上。
+/// </summary>
+public sealed class BoardView : FrameworkElement
+{
+    private readonly List<RowFlash> _rowFlashes = new();
+    private readonly List<CellFlash> _cellFlashes = new();
+    private long _now;
+    private long _pulseStart = -1;
+    private bool _pulseBlink;
+    private long _pulseDuration;
+    private Color _pulseColor = Colors.White;
+
+    private readonly record struct RowFlash(int TopRow, int BottomRow, long Start, long Duration);
+    private readonly record struct CellFlash(int X, int Row, long Start, long Duration);
+
+    private static readonly SolidColorBrush BoardBackground = Frozen(Color.FromRgb(0x18, 0x18, 0x25));
+    private static readonly Color GridColor = Color.FromArgb(150, 0x31, 0x32, 0x44);
+    private static readonly Color BorderColor = Color.FromArgb(0xFF, 0x45, 0x47, 0x5A);
+
+    /// <summary>按物理像素宽度生成画笔（按颜色+宽度缓存，避免每帧新建）。</summary>
+    private static readonly Dictionary<(Color, double), Pen> ThinPens = new();
+
+    private static Pen ThinPen(Color color, double thickness)
+    {
+        if (ThinPens.TryGetValue((color, thickness), out var pen)) return pen;
+        pen = FrozenPen(color, thickness);
+        ThinPens[(color, thickness)] = pen;
+        return pen;
+    }
+    private static readonly SolidColorBrush OffscreenHintBrush = Frozen(Color.FromArgb(70, 0x65, 0xDB, 0xC8));
+
+    /// <summary>棋盘最大格宽（DIP）。窗口再大也不放大，四周留白，和 TETR.IO 的观感一致。</summary>
+    public const double MaxCellSize = 32;
+
+    private static readonly Typeface WatermarkTypeface =
+        new(AppFonts.Display, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+
+    /// <summary>垃圾垛顶面的提亮线（Overlay0，和垃圾填充形成对比）。</summary>
+    private static readonly SolidColorBrush GarbageCapBrush = Frozen(Color.FromArgb(220, 0x7F, 0x84, 0x9C));
+
+    /// <summary>垃圾每一行内侧的高光，让一层层看得出来。</summary>
+    private static readonly SolidColorBrush GarbageShadeBrush = Frozen(Color.FromArgb(70, 0xBA, 0xC2, 0xDE));
+
+    private static readonly SolidColorBrush WatermarkBrush = Frozen(Color.FromArgb(18, 0xCD, 0xD6, 0xF4));
+
+    public BoardView()
+    {
+        ClipToBounds = true;
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        if (scale <= 0) scale = 1;
+
+        var maxWidth = double.IsInfinity(availableSize.Width) ? MaxCellSize * Board.Width : availableSize.Width;
+        var maxHeight = double.IsInfinity(availableSize.Height) ? MaxCellSize * Board.VisibleRows : availableSize.Height;
+
+        var cellPixels = Math.Floor(Math.Min(
+            Math.Min(maxWidth * scale / Board.Width, maxHeight * scale / Board.VisibleRows),
+            MaxCellSize * scale));
+        if (cellPixels < 8) cellPixels = 8;
+
+        BlockVisuals.SetPixelScale(scale);
+
+        var cell = cellPixels / scale;
+        return new Size(cell * Board.Width, cell * Board.VisibleRows);
+    }
+
+    public GameEngine? Engine { get; set; }
+
+    public bool ShowGhost { get; set; } = true;
+
+    public bool ShowGrid { get; set; } = true;
+
+    public void Tick(long nowMs)
+    {
+        _now = nowMs;
+        _rowFlashes.RemoveAll(f => nowMs - f.Start > f.Duration);
+        _cellFlashes.RemoveAll(f => nowMs - f.Start > f.Duration);
+        InvalidateVisual();
+    }
+
+    /// <summary>自检用：边框闪光的剩余时间（-1 = 没在闪）。</summary>
+    public long PulseAge => _pulseStart < 0 ? -1 : _now - _pulseStart;
+
+    public void ResetEffects()
+    {
+        _rowFlashes.Clear();
+        _cellFlashes.Clear();
+        _pulseStart = -1;
+        InvalidateVisual();
+    }
+
+    /// <summary>边框脉冲：四消 / 全清时给场地边缘来一下，方块本身不动。</summary>
+    public void Pulse(Color color, double milliseconds = 420, bool blink = false)
+    {
+        _pulseStart = _now;
+        _pulseDuration = (long)milliseconds;
+        _pulseColor = color;
+        _pulseBlink = blink;
+        InvalidateVisual();
+    }
+
+    public void FlashRows(IEnumerable<int> rows, long durationMs = 170)
+    {
+        // 多行同时消时合成一整块闪，而不是每行各闪一条。
+        var list = rows.ToList();
+        if (list.Count == 0) return;
+
+        _rowFlashes.Add(new RowFlash(list.Min(), list.Max(), _now, durationMs));
+    }
+
+    public void FlashCells(IEnumerable<(int X, int Y)> cells)
+    {
+        foreach (var (x, y) in cells)
+            _cellFlashes.Add(new CellFlash(x, y, _now, 90));
+    }
+
+    private static double EaseOutCubic(double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        var inverse = 1 - t;
+        return 1 - inverse * inverse * inverse;
+    }
+
+    /// <summary>棋盘格哪几条边属于整块外轮廓：邻居是别的方块或空着时才算外沿。</summary>
+    /// <summary>
+    /// 同一"块"的判定：颜色相同，且都（不）是垃圾。
+    /// <paramref name="vertical"/> 为 true 时，垃圾格算"不同块"——
+    /// 这样垃圾垛的每一行之间都会留一条缝，一眼能数出压了几行；
+    /// 同一行内部仍然合并，不会变成一堆小方格。
+    /// </summary>
+    private static bool SameBlock(Board board, int x, int row, PieceKind kind, bool garbage, bool vertical)
+    {
+        if (board[x, row] != kind) return false;
+        if (board.IsGarbage(x, row) != garbage) return false;
+        return !(vertical && garbage);
+    }
+
+    private static BlockEdges BoardEdges(Board board, int x, int row, PieceKind kind, bool garbage)
+    {
+        if (BlockVisuals.CellLines)
+        {
+            var lined = BlockEdges.Right | BlockEdges.Bottom;
+            if (x == 0 || board[x - 1, row] is null) lined |= BlockEdges.Left;
+            if (row == 0 || board[x, row - 1] is null) lined |= BlockEdges.Top;
+            return lined;
+        }
+
+        var edges = BlockEdges.None;
+        if (x == 0 || !SameBlock(board, x - 1, row, kind, garbage, vertical: false)) edges |= BlockEdges.Left;
+        if (x == Board.Width - 1 || !SameBlock(board, x + 1, row, kind, garbage, vertical: false)) edges |= BlockEdges.Right;
+        if (row == 0 || !SameBlock(board, x, row - 1, kind, garbage, vertical: true)) edges |= BlockEdges.Top;
+        if (row == Board.TotalRows - 1 || !SameBlock(board, x, row + 1, kind, garbage, vertical: true)) edges |= BlockEdges.Bottom;
+        return edges;
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        if (scale <= 0) scale = 1;
+
+        var cellPixels = Math.Floor(Math.Min(
+            ActualWidth * scale / Board.Width,
+            ActualHeight * scale / Board.VisibleRows));
+        if (cellPixels < 4) return;
+
+        BlockVisuals.SetPixelScale(scale);
+
+        var cell = cellPixels / scale;
+        var boardWidth = cell * Board.Width;
+        var boardHeight = cell * Board.VisibleRows;
+        var originX = Math.Round((ActualWidth - boardWidth) / 2 * scale) / scale;
+        var originY = Math.Round((ActualHeight - boardHeight) / 2 * scale) / scale;
+
+        var boardRect = new Rect(originX, originY, boardWidth, boardHeight);
+        dc.DrawRectangle(BoardBackground, null, boardRect);
+
+        // 网格线：偏移半个物理像素，保证落在整像素上、和方块描边完全重合。
+        var hair = 1.0 / scale;
+        if (ShowGrid)
+        {
+            var half = hair / 2;
+            for (var x = 1; x < Board.Width; x++)
+            {
+                var px = originX + x * cell;
+                dc.DrawLine(ThinPen(GridColor, hair), new Point(px + half, originY), new Point(px + half, originY + boardHeight));
+            }
+
+            for (var row = 1; row < Board.VisibleRows; row++)
+            {
+                var py = originY + row * cell;
+                dc.DrawLine(ThinPen(GridColor, hair), new Point(originX, py + half), new Point(originX + boardWidth, py + half));
+            }
+        }
+
+        var engine = Engine;
+        if (engine is null)
+        {
+            dc.DrawRectangle(null, ThinPen(BorderColor, hair), boardRect);
+            return;
+        }
+
+        var board = engine.Board;
+
+        // 背景水位数字（40 Lines 显示剩余行数），和 TETR.IO 一样垫在场地后面。
+        if (engine.Config.Mode == GameMode.FortyLines)
+        {
+            var watermark = new FormattedText(
+                engine.LinesRemaining.ToString(CultureInfo.InvariantCulture),
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                WatermarkTypeface,
+                cell * 4.6,
+                WatermarkBrush,
+                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+
+            dc.DrawText(watermark, new Point(
+                originX + (boardWidth - watermark.Width) / 2,
+                originY + (boardHeight - watermark.Height) / 2));
+        }
+
+        // 方块分两遍画：先铺所有填充，再统一画外沿描边。
+        // 否则相邻格的填充会盖掉前一格刚画好的描边，接缝处出现缺口。
+
+        // 1) 已固定的方块：填充
+        for (var row = 0; row < Board.VisibleRows; row++)
+        {
+            var boardRow = row + Board.VisibleTopRow;
+            var py = originY + row * cell;
+            for (var x = 0; x < Board.Width; x++)
+            {
+                var kind = board[x, boardRow];
+                if (kind is null) continue;
+                var garbage = board.IsGarbage(x, boardRow);
+                var edges = BoardEdges(board, x, boardRow, kind.Value, garbage);
+                BlockVisuals.DrawFill(dc, kind.Value, originX + x * cell, py, cell, edges, garbage);
+            }
+        }
+
+        var activeKind = engine.CurrentPiece?.Kind;
+        var activeCells = activeKind is null ? Array.Empty<(int X, int Y)>() : engine.CurrentCells;
+        var activeSet = new HashSet<(int X, int Y)>(activeCells);
+
+        // 2) 当前方块：填充
+        if (activeKind is not null)
+        {
+            foreach (var (x, row) in activeCells)
+            {
+                var screenRow = row - Board.VisibleTopRow;
+                if (screenRow < 0 || screenRow >= Board.VisibleRows) continue;
+                BlockVisuals.DrawFill(
+                    dc, activeKind.Value, originX + x * cell, originY + screenRow * cell, cell,
+                    BlockVisuals.Of(activeSet, x, row));
+            }
+        }
+
+        // 3) 已固定的方块：描边
+        for (var row = 0; row < Board.VisibleRows; row++)
+        {
+            var boardRow = row + Board.VisibleTopRow;
+            var py = originY + row * cell;
+            for (var x = 0; x < Board.Width; x++)
+            {
+                var kind = board[x, boardRow];
+                if (kind is null) continue;
+                var garbage = board.IsGarbage(x, boardRow);
+                var edges = BoardEdges(board, x, boardRow, kind.Value, garbage);
+                BlockVisuals.DrawOutline(dc, kind.Value, originX + x * cell, py, cell, false, edges, garbage);
+            }
+        }
+
+        // 3.5) 垃圾行的质感：每一行都做成一块"砖"——
+        //      行首提亮 1px、行尾压暗 1px，横着连成一条，竖着能数清有几层；
+        //      整垛垃圾的顶面再提一条更亮的线，一眼就知道垃圾从哪行开始。
+        for (var row = 0; row < Board.VisibleRows; row++)
+        {
+            var boardRow = row + Board.VisibleTopRow;
+            var py = originY + row * cell;
+            var x = 0;
+
+            while (x < Board.Width)
+            {
+                if (!board.IsGarbage(x, boardRow))
+                {
+                    x++;
+                    continue;
+                }
+
+                var runStart = x;
+                while (x < Board.Width && board.IsGarbage(x, boardRow)) x++;
+                var runWidth = (x - runStart) * cell;
+
+                dc.DrawRectangle(
+                    GarbageShadeBrush,
+                    null,
+                    new Rect(originX + runStart * cell + 1, py + 1, Math.Max(1, runWidth - 2), 1));
+
+                if (boardRow == 0 || !board.IsGarbage(runStart, boardRow - 1) ||
+                    x - 1 >= Board.Width || !board.IsGarbage(x - 1, boardRow - 1))
+                {
+                    dc.DrawRectangle(
+                        GarbageCapBrush,
+                        null,
+                        new Rect(originX + runStart * cell, py, runWidth, 1));
+                }
+            }
+        }
+
+        // 4) 幽灵块：只有描边
+        if (activeKind is not null && ShowGhost)
+        {
+            foreach (var (x, row) in engine.GhostCells)
+            {
+                var screenRow = row - Board.VisibleTopRow;
+                if (screenRow < 0 || screenRow >= Board.VisibleRows) continue;
+                BlockVisuals.DrawOutline(
+                    dc, activeKind.Value, originX + x * cell, originY + screenRow * cell, cell, true,
+                    BlockVisuals.Of(new HashSet<(int X, int Y)>(engine.GhostCells), x, row));
+            }
+        }
+
+        // 5) 当前方块：描边
+        if (activeKind is not null)
+        {
+            foreach (var (x, row) in activeCells)
+            {
+                var screenRow = row - Board.VisibleTopRow;
+                if (screenRow < 0 || screenRow >= Board.VisibleRows) continue;
+                BlockVisuals.DrawOutline(
+                    dc, activeKind.Value, originX + x * cell, originY + screenRow * cell, cell, false,
+                    BlockVisuals.Of(activeSet, x, row));
+            }
+
+            // 当前方块有部分在可见区之上时，在顶边画一条淡淡的提示线。
+            if (activeCells.Any(c => c.Y < Board.VisibleTopRow))
+                dc.DrawRectangle(OffscreenHintBrush, null, new Rect(originX, originY, boardWidth, 1));
+        }
+
+        // 锁定闪光。
+        foreach (var flash in _cellFlashes)
+        {
+            var screenRow = flash.Row - Board.VisibleTopRow;
+            if (screenRow < 0 || screenRow >= Board.VisibleRows) continue;
+
+            var progress = (double)(_now - flash.Start) / flash.Duration;
+            var fade = 1 - Math.Clamp(progress, 0, 1);
+            // 缓出：一亮就收，尾巴干干净净，不留一片灰。
+            var alpha = (byte)Math.Clamp(210 * fade * fade * fade, 0, 255);
+            var brush = Frozen(Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF));
+            dc.DrawRectangle(brush, null,
+                new Rect(originX + flash.X * cell + 1, originY + screenRow * cell + 1, cell - 2, cell - 2));
+        }
+
+        // 消行闪光（整行白色擦除）。
+        foreach (var flash in _rowFlashes)
+        {
+            var top = Math.Max(flash.TopRow, Board.VisibleTopRow) - Board.VisibleTopRow;
+            var bottom = Math.Min(flash.BottomRow, Board.TotalRows - 1) - Board.VisibleTopRow;
+            if (bottom < 0 || top >= Board.VisibleRows) continue;
+
+            var progress = (double)(_now - flash.Start) / flash.Duration;
+            // 缓出：前 40% 就掉掉七成亮度，剩下慢慢褪干净。
+            var fade = 1 - Math.Clamp(progress, 0, 1);
+            var alpha = (byte)Math.Clamp(238 * fade * fade * fade, 0, 255);
+            dc.DrawRectangle(
+                Frozen(Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF)),
+                null,
+                new Rect(originX, originY + top * cell, boardWidth, (bottom - top + 1) * cell));
+        }
+
+        dc.DrawRectangle(null, ThinPen(BorderColor, hair), boardRect);
+
+        if (_pulseStart >= 0)
+        {
+            var age = _now - _pulseStart;
+            if (age > _pulseDuration)
+            {
+                _pulseStart = -1;
+            }
+            else
+            {
+                var progress = (double)age / _pulseDuration;
+
+                // blink = 闪两下（垃圾压下来用这个，比单次淡出更容易被注意到）。
+                var curve = _pulseBlink
+                    ? Math.Abs(Math.Cos(progress * Math.PI * 2)) * (1 - progress * 0.55)
+                    : 1 - progress;
+
+                var alpha = (byte)Math.Clamp(255 * curve, 0, 255);
+                const double thickness = 3;
+                var pen = new Pen(
+                    new SolidColorBrush(Color.FromArgb(alpha, _pulseColor.R, _pulseColor.G, _pulseColor.B)),
+                    thickness);
+                pen.Freeze();
+
+                // 描边是以路径为中心向两边各画一半的，所以矩形要往内缩半个笔宽，
+                // 否则整圈都会画到控件外面被裁掉（以前就是这么"看不见"的）。
+                dc.DrawRectangle(
+                    null,
+                    pen,
+                    new Rect(
+                        originX + thickness / 2,
+                        originY + thickness / 2,
+                        boardWidth - thickness,
+                        boardHeight - thickness));
+            }
+        }
+    }
+
+    private static SolidColorBrush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private static Pen FrozenPen(Color color, double thickness)
+    {
+        var pen = new Pen(Frozen(color), thickness);
+        pen.Freeze();
+        return pen;
+    }
+}

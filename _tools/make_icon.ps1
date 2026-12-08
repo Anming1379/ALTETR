@@ -1,10 +1,10 @@
 ﻿# 把一张方形 PNG 转成多尺寸 ICO。
 #
-# 用法：powershell -File _tools\make_icon.ps1 -Source "D:\path\icon.png" -Target "src\ALTETR.App\app.ico"
+# 用法：powershell -File _tools\make_icon.ps1 -Source "D:\path\icon.png" -Target "src\Astetrisk.App\app.ico"
 #      可选 -Mark A / T / Art，决定小尺寸（<= 64）用哪种简化图形，默认 A。
 #
 # 关于小尺寸：
-#   原图是 "ALTETR" 六个字母，缩到 32px 时每个字母只有约 3.5px 高，单次大倍率缩放会糊成一团。
+#   原图是 "Astetrisk" 六个字母，缩到 32px 时每个字母只有约 3.5px 高，单次大倍率缩放会糊成一团。
 #   默认 -Mark Art：所有尺寸都用原图，靠"分步降采样 + 锐化"尽量保住笔画。
 #   -Mark A / T：给 16~64 换成简化标记（首字母 A 的矢量笔画 / T 方块），128 / 256 仍用原图。
 
