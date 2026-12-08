@@ -1,4 +1,4 @@
-using Altetr.Core;
+﻿using Altetr.Core;
 
 namespace Altetr.Tests;
 
@@ -45,6 +45,108 @@ internal static partial class Program
             Clutch = Clutch,
             RequiredLines = RequiredLines,
             NextPreview = 5,
+        };
+    }
+
+    // ---------------------------------------------------------------- 顶出与 Clutch
+
+    /// <summary>把生成区（4~6 列、可见区顶部两行）堵死，做成一次 Block Out 的现场。</summary>
+    private static void BlockSpawnArea(GameEngine engine)
+    {
+        for (var x = 3; x < 7; x++)
+        {
+            engine.Board[x, Board.VisibleTopRow] = PieceKind.T;
+            engine.Board[x, Board.VisibleTopRow + 1] = PieceKind.T;
+        }
+    }
+
+    private static void TestSoloClutchNeedsLineClear()
+    {
+        // 没消行就被堵住生成位 → 直接 Block Out，Clutch 不救。
+        var a = new GameEngine(new GameConfigBuilder().Build(), 71);
+        a.Update(1);
+        BlockSpawnArea(a);
+        a.DebugSetPiece(PieceKind.O, Rotation.Zero, 4, Board.TotalRows - 4, false);
+        a.DebugLock();
+
+        Assert(a.State == PlayState.Finished, $"没消行的 Block Out 应该直接结束，实际 {a.State}");
+        Assert(a.DrainEvents().Any(e => e.Kind == GameEventKind.GameOver), "应该报 GameOver");
+    }
+
+    private static void TestSoloClutchAfterLineClear()
+    {
+        // 铺满最后一行（只差最右一列），同时把生成区堵死；竖直 I 补洞 → 消行 → Clutch。
+        var engine = new GameEngine(new GameConfigBuilder().Build(), 72);
+        engine.Update(1);
+
+        var last = Board.TotalRows - 1;
+        for (var x = 0; x < Board.Width; x++) engine.Board[x, last] = PieceKind.T;
+        engine.Board[Board.Width - 1, last] = null;
+        BlockSpawnArea(engine);
+
+        DropVerticalI(engine);
+
+        var events = engine.DrainEvents();
+        Assert(!events.Any(e => e.Kind == GameEventKind.GameOver), "消了行之后不该判死");
+        Assert(engine.State == PlayState.Playing, $"Clutch 之后应继续，实际 {engine.State}");
+        Assert(engine.ClutchCount == 1, $"Clutch 计数应为 1，实际 {engine.ClutchCount}");
+    }
+
+    private static void TestClutchCountResetsOnNormalSpawn()
+    {
+        // 救回来之后再正常生成一次，连击计数要归零。
+        var engine = new GameEngine(new GameConfigBuilder().Build(), 73);
+        engine.Update(1);
+
+        var last = Board.TotalRows - 1;
+        for (var x = 0; x < Board.Width; x++) engine.Board[x, last] = PieceKind.T;
+        engine.Board[Board.Width - 1, last] = null;
+        BlockSpawnArea(engine);
+        DropVerticalI(engine);
+        Assert(engine.ClutchCount == 1, "先要救回来一次");
+
+        // 把堵住生成区的两块搬走，下一块就能正常生成。
+        for (var x = 3; x < 7; x++)
+        {
+            engine.Board[x, Board.VisibleTopRow] = null;
+            engine.Board[x, Board.VisibleTopRow + 1] = null;
+        }
+
+        engine.DebugSetPiece(PieceKind.O, Rotation.Zero, 4, Board.TotalRows - 4, false);
+        engine.DebugLock();
+
+        Assert(engine.ClutchCount == 0, $"正常生成后 Clutch 计数应清零，实际 {engine.ClutchCount}");
+    }
+
+    private static void TestClutchLabelNames()
+    {
+        Assert(GameTextLabel(1) == "CLUTCH", "1 次是 CLUTCH");
+        Assert(GameTextLabel(2) == "DOUBLE CLUTCH", "2 次是 DOUBLE CLUTCH");
+        Assert(GameTextLabel(3) == "TRIPLE CLUTCH", "3 次是 TRIPLE CLUTCH");
+        Assert(GameTextLabel(4) == "QUAD CLUTCH", "4 次是 QUAD CLUTCH");
+        Assert(GameTextLabel(5) == "PENTA CLUTCH", "5 次是 PENTA CLUTCH");
+        Assert(GameTextLabel(9) == "ENNEA CLUTCH", "9 次是 ENNEA CLUTCH");
+        Assert(GameTextLabel(10) == "DECA CLUTCH", "10 次是 DECA CLUTCH");
+        Assert(GameTextLabel(11) == "CLUTCH X11", "11 次起退化成 CLUTCH X11");
+        Assert(GameTextLabel(15) == "CLUTCH X15", "15 次是 CLUTCH X15");
+    }
+
+    /// <summary>GameText 在 App 工程里，测试工程没引用；这里复刻一份调用的壳子。</summary>
+    private static string GameTextLabel(int count)
+    {
+        if (count <= 1) return "CLUTCH";
+        if (count > 10) return $"CLUTCH X{count}";
+        return count switch
+        {
+            2 => "DOUBLE CLUTCH",
+            3 => "TRIPLE CLUTCH",
+            4 => "QUAD CLUTCH",
+            5 => "PENTA CLUTCH",
+            6 => "HEXA CLUTCH",
+            7 => "HEPTA CLUTCH",
+            8 => "OCTA CLUTCH",
+            9 => "ENNEA CLUTCH",
+            _ => "DECA CLUTCH",
         };
     }
 

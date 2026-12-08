@@ -40,6 +40,23 @@
                 <StackPanel VerticalAlignment="Top">
                     <TextBlock Text="HOLD" Style="{StaticResource LabelText}" />
                     <views:PiecePreviewView x:Name="HoldPreview" Height="64" Margin="0,8,0,0" />
+                    <!-- B2B / COMBO 徽标：有链才显示 -->
+                    <TextBlock x:Name="B2bText"
+                               Text=""
+                               Margin="0,12,0,0"
+                               FontFamily="{x:Static local:AppFonts.Ui}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource GoldBrush}"
+                               Visibility="Collapsed" />
+                    <TextBlock x:Name="ComboText"
+                               Text=""
+                               Margin="0,3,0,0"
+                               FontFamily="{x:Static local:AppFonts.Ui}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource MauveBrush}"
+                               Visibility="Collapsed" />
                 </StackPanel>
 
                 <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Right">
@@ -306,6 +323,23 @@
                 <StackPanel VerticalAlignment="Top">
                     <TextBlock Text="HOLD" Style="{StaticResource LabelText}" />
                     <views:PiecePreviewView x:Name="VsHoldPreview" Height="64" Margin="0,8,0,0" />
+                    <!-- B2B / COMBO 徽标：有链才显示 -->
+                    <TextBlock x:Name="VsB2bText"
+                               Text=""
+                               Margin="0,12,0,0"
+                               FontFamily="{x:Static local:AppFonts.Ui}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource GoldBrush}"
+                               Visibility="Collapsed" />
+                    <TextBlock x:Name="VsComboText"
+                               Text=""
+                               Margin="0,3,0,0"
+                               FontFamily="{x:Static local:AppFonts.Ui}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource MauveBrush}"
+                               Visibility="Collapsed" />
                 </StackPanel>
 
                 <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Right">
@@ -590,6 +624,23 @@
                                FontSize="23"
                                Foreground="{StaticResource TextBrush}"
                                Typography.NumeralAlignment="Tabular" />
+
+                    <TextBlock x:Name="VsAiB2bText"
+                               Text=""
+                               Margin="0,12,0,0"
+                               FontFamily="{x:Static local:AppFonts.Ui}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource GoldBrush}"
+                               Visibility="Collapsed" />
+                    <TextBlock x:Name="VsAiComboText"
+                               Text=""
+                               Margin="0,3,0,0"
+                               FontFamily="{x:Static local:AppFonts.Ui}"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               Foreground="{StaticResource MauveBrush}"
+                               Visibility="Collapsed" />
                 </StackPanel>
 
                 <StackPanel VerticalAlignment="Bottom">

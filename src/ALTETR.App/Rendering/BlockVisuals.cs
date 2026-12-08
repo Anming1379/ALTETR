@@ -45,7 +45,7 @@ public static class BlockVisuals
 
     /// <summary>垃圾行用的灰（Catppuccin surface2 + 压暗描边），和七种彩色方块区分开。</summary>
     private static readonly Color GarbageFill = Hex("#585b70");
-    private static readonly Color GarbageEdge = Darken(Hex("#585b70"), 0.20);
+    private static readonly Color GarbageEdge = Darken(Hex("#585b70"), 0.36);
 
     private readonly record struct Key(
         PieceKind Kind, int QuarterPixels, int ScaleKey, bool Ghost, BlockEdges Edges, bool Garbage = false);

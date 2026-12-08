@@ -1,4 +1,4 @@
-using Altetr.Core;
+﻿using Altetr.Core;
 
 namespace Altetr.App;
 
@@ -32,9 +32,36 @@ public static class GameText
         var suffix = string.Empty;
         if (result.AllClear) suffix += "  ALL CLEAR";
         if (result.B2b > 1) suffix += $"  B2B x{result.B2b - 1}";
-        if (result.Combo > 0) suffix += $"  COMBO {result.Combo}";
+        // TETR.IO 的显示口径是"第几次连消"：第二次连续消行就写 2 COMBO。
+        if (result.Combo > 0) suffix += $"  COMBO {result.Combo + 1}";
         return name + suffix;
     }
+
+    /// <summary>
+    /// Clutch 的文字分级，和 TETR.IO 的 cleartypes 表一致：
+    /// 1 = CLUTCH，2..10 = DOUBLE / TRIPLE / QUAD / PENTA / HEXA / HEPTA / OCTA / ENNEA / DECA + CLUTCH，
+    /// 11 起退化成 CLUTCH X11。
+    /// </summary>
+    public static string ClutchLabel(int count) => count switch
+    {
+        <= 1 => "CLUTCH",
+        <= 10 => ClearTypeName(count) + " CLUTCH",
+        _ => $"CLUTCH X{count}",
+    };
+
+    private static string ClearTypeName(int count) => count switch
+    {
+        2 => "DOUBLE",
+        3 => "TRIPLE",
+        4 => "QUAD",
+        5 => "PENTA",
+        6 => "HEXA",
+        7 => "HEPTA",
+        8 => "OCTA",
+        9 => "ENNEA",
+        10 => "DECA",
+        _ => count.ToString(),
+    };
 
     private static string LineWord(int lines) => lines switch
     {

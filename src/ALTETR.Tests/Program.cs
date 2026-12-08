@@ -39,6 +39,10 @@ internal static partial class Program
 
         Section("引擎：锁定与手感");
         TestLockDelay();
+        TestSoloClutchNeedsLineClear();
+        TestSoloClutchAfterLineClear();
+        TestClutchCountResetsOnNormalSpawn();
+        TestClutchLabelNames();
         TestGravitySpeed();
         TestMoveResetCap();
         TestDasAndArr();

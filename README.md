@@ -141,7 +141,7 @@ installer\build.ps1 -Version 0.2.0
 | Windup | 单次收到的攻击 ≥ 8 行时拆成每段 4 行：先等 1 秒，之后每段间隔 0.5 秒，最多 4 段 |
 | 垃圾外观 | 灰色（`#585b70`）实心块，同一行垃圾合并成一整条、**行与行之间留一条缝**，一眼能数出压了几行 |
 | 危险阈值 | 待落垃圾 ≥ 8 行整条套红边 |
-| 滚入 | 垃圾**一行一行压进来**（每行 40ms），不是整块砸下来 —— TETR.IO 默认就是 one-by-one，房间设置里那个"All garbage lines enter at once"才是加速选项 |
+| 滚入 | 垃圾**一行一行压进来**（每行 83ms，对齐 TETR.IO 的 `garbageare = 5` 帧），不是整块砸下来 —— TETR.IO 默认就是 one-by-one，房间设置里那个"All garbage lines enter at once"才是加速选项 |
 | 延迟 | **按"再放几块方块"来算**（默认 2 块，Windup 第一段 3 块、之后每段 2 块）——不管手快手慢都是"我还能再摆两块"的节奏，和 TETR.IO 一致 |
 | 伤害 | 打出去的垃圾会以 `+N` 亮在中间比分下面（挨打是红色的 `-N`），同时**落地那块场地的边框闪一下红** |
 | 警告条 | 场地两侧的竖条，从下往上堆：倒计时过半前是半透明黄，过半变实心红（马上要落），Windup 时顶部一条金线 |
@@ -169,6 +169,12 @@ installer\build.ps1 -Version 0.2.0
 | Garbage Special Bonus | 四消 / Spin 清掉垃圾行，额外固定 +1（不吃倍率） |
 | Opener Phase | 前 14 块方块，抵消翻倍 |
 | All Clear | +5 行，并额外 +2 B2B |
+| 单次攻击容量 | **最多 16 行**：拆成 4 段 × 4 行，超出的直接丢掉（TETR.IO 的 Windup 就是这么截断的） |
+| 待落垃圾容量 | **不设上限**（TETR.IO 的 `garbageabsolutecap` 默认 0 = 关闭） |
+| Top Out | 只看活跃方块：生成位被占（Block Out）、或垃圾把活跃块顶死。**堆叠越过可见区不判负** |
+| Lock Out | 单人才判；**只要这一手消了行，就按 Clutch 救回来** |
+| Clutch Clear | 必须是"刚消了行"才生效（不分模式）；文字按 TETR.IO 的 `cleartypes` 表分级：CLUTCH / DOUBLE CLUTCH / ... / DECA CLUTCH / CLUTCH X11 |
+| 危险线 | **8 行**，对应 TETR.IO 的 `garbagecap` 默认值 |
 
 单消连击的伤害就是这么来的（`ln` 曲线，数字是向下取整后的行数）：
 

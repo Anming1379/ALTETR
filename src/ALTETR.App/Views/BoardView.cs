@@ -45,6 +45,9 @@ public sealed class BoardView : FrameworkElement
     private static readonly Typeface WatermarkTypeface =
         new(AppFonts.Display, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
+    /// <summary>垃圾垛顶面的提亮线（Overlay0，和垃圾填充形成对比）。</summary>
+    private static readonly SolidColorBrush GarbageCapBrush = Frozen(Color.FromArgb(210, 0x7F, 0x84, 0x9C));
+
     private static readonly SolidColorBrush WatermarkBrush = Frozen(Color.FromArgb(18, 0xCD, 0xD6, 0xF4));
 
     public BoardView()
@@ -274,6 +277,23 @@ public sealed class BoardView : FrameworkElement
                 var garbage = board.IsGarbage(x, boardRow);
                 var edges = BoardEdges(board, x, boardRow, kind.Value, garbage);
                 BlockVisuals.DrawOutline(dc, kind.Value, originX + x * cell, py, cell, false, edges, garbage);
+            }
+        }
+
+        // 3.5) 垃圾垛的顶面提一条亮线：一眼就能看出"垃圾从这一行开始"，
+        //      不然上面压着的彩色方块和灰色垃圾会糊在一起。
+        for (var row = 0; row < Board.VisibleRows; row++)
+        {
+            var boardRow = row + Board.VisibleTopRow;
+            for (var x = 0; x < Board.Width; x++)
+            {
+                if (!board.IsGarbage(x, boardRow)) continue;
+                if (boardRow > 0 && board.IsGarbage(x, boardRow - 1)) continue;
+
+                dc.DrawRectangle(
+                    GarbageCapBrush,
+                    null,
+                    new Rect(originX + x * cell, originY + row * cell, cell, 1));
             }
         }
 

@@ -1001,6 +1001,9 @@ public partial class MainWindow : Window
         VsAiPpsText.Text = _match.Ai.Pps.ToString("0.00");
         VsPpsText.Text = _match.Player.Pps.ToString("0.00");
         VsPiecesText.Text = _match.Player.PiecesPlaced.ToString();
+
+        UpdateStreakBadges(_match.Player, VsB2bText, VsComboText);
+        UpdateStreakBadges(_match.Ai, VsAiB2bText, VsAiComboText);
         VsAiIncomingText.Text = _match.Ai.PendingGarbage.ToString();
         VsRoundText.Text = $"ROUND {_match.RoundNo}";
 
@@ -1736,7 +1739,7 @@ public partial class MainWindow : Window
                 break;
 
             case GameEventKind.TopOut:
-                ShowHint(ev.Value > 0 ? "CLUTCH" : "RESET", now, 700);
+                ShowHint(ev.Value > 0 ? GameText.ClutchLabel(ev.Value) : "RESET", now, 700);
                 break;
 
             case GameEventKind.Finished:
@@ -1982,6 +1985,45 @@ public partial class MainWindow : Window
         UpdateSoloHud();
     }
 
+    /// <summary>
+    /// B2B / COMBO 徽标：有链才出现，断了立刻消失。
+    /// B2B 用 <see cref="GameEngine.B2bDisplay"/>（第二链才算 1），COMBO 同理。
+    /// </summary>
+    private static void UpdateStreakBadges(GameEngine engine, TextBlock b2b, TextBlock combo)
+    {
+        var b2bValue = engine.B2bDisplay;
+        // 和动作文字一个口径：第 2 次连续消行才显示，数字是"第几次"。
+        var comboValue = engine.Combo >= 1 ? engine.Combo + 1 : 0;
+
+        if (b2bValue > 0)
+        {
+            var text = $"B2B ×{b2bValue}";
+            if (b2b.Text != text)
+            {
+                b2b.Text = text;
+                Anim.Pop(b2b, 0.14, 200);
+            }
+        }
+
+        if (b2b.Visibility != (b2bValue > 0 ? Visibility.Visible : Visibility.Collapsed))
+            b2b.Visibility = b2bValue > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (b2bValue <= 0 && b2b.Text.Length != 0) b2b.Text = string.Empty;
+
+        if (comboValue > 0)
+        {
+            var text = $"COMBO ×{comboValue}";
+            if (combo.Text != text)
+            {
+                combo.Text = text;
+                Anim.Pop(combo, 0.14, 200);
+            }
+        }
+
+        if (combo.Visibility != (comboValue > 0 ? Visibility.Visible : Visibility.Collapsed))
+            combo.Visibility = comboValue > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (comboValue <= 0 && combo.Text.Length != 0) combo.Text = string.Empty;
+    }
+
     private void UpdateSoloHud()
     {
         if (_engine is null) return;
@@ -2001,6 +2043,8 @@ public partial class MainWindow : Window
             LinesText.Text = lines;
             Anim.Pop(LinesText, 0.13, 170);
         }
+
+        UpdateStreakBadges(_engine, B2bText, ComboText);
 
         TimeText.Text = GameText.FormatTime(_engine.Seconds);
         PpsText.Text = _engine.Pps.ToString("0.00");

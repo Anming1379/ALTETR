@@ -72,10 +72,12 @@ internal static partial class Program
     {
         var queue = new GarbageQueue(GarbageQueue.DefaultDelayPieces);
 
-        // 21 行：4 + 4 + 4 + 9（最多拆 4 段，剩下的全塞最后一段）
+        // 21 行：TETR.IO 是 4 段 x 4 行，超出的 5 行直接丢掉（单次攻击容量上限 16 行）
         queue.Send(21);
-        Assert(string.Join(",", queue.Segments) == "4,4,4,9",
-            $"21 行应拆成 4,4,4,9，实际 {string.Join(",", queue.Segments)}");
+        Assert(string.Join(",", queue.Segments) == "4,4,4,4",
+            $"21 行应拆成 4,4,4,4，实际 {string.Join(",", queue.Segments)}");
+        Assert(queue.Pending == GarbageQueue.MaxAttackLines,
+            $"单次攻击最多 {GarbageQueue.MaxAttackLines} 行，实际 {queue.Pending}");
     }
 
     private static void TestGarbageHoles()

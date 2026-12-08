@@ -56,8 +56,11 @@ public sealed class GameEngine
     // ---- 对战：垃圾行 ----
     private readonly GarbageQueue _garbage;
 
-    /// <summary>垃圾是一行一行滚进来的，这是每行之间的间隔（毫秒）。</summary>
-    public const int GarbageRollMs = 40;
+    /// <summary>
+    /// 垃圾是一行一行滚进来的，这是每行之间的间隔（毫秒）。
+    /// TETR.IO 用的是 garbageare = 5 帧，60fps 下约 83ms。
+    /// </summary>
+    public const int GarbageRollMs = 83;
 
     private int _rollRemaining;
     private int _rollTimer;
@@ -870,6 +873,7 @@ public sealed class GameEngine
 
         // 锁定位置整个在可见区之上算 Lock Out。
         // 对战模式不判死（TETR.IO 默认关闭 Lock Out，只认生成位被占的 Block Out）。
+        // 单人也一样：TETR.IO 的 Lock Out 只要"这一手消了行"就能被 Clutch 救回来。
         if (cells.All(c => c.Y < Board.VisibleTopRow))
         {
             if (_config.Mode == GameMode.Zen)
@@ -878,7 +882,12 @@ public sealed class GameEngine
                 return;
             }
 
-            if (_config.Mode != GameMode.Versus)
+            if (_config.Mode != GameMode.Versus && _config.Clutch && _clutchEligible)
+            {
+                _clutchCount++;
+                Emit(GameEventKind.TopOut, value: _clutchCount);
+            }
+            else if (_config.Mode != GameMode.Versus)
             {
                 _state = PlayState.Finished;
                 Emit(GameEventKind.GameOver, result);
@@ -1081,6 +1090,11 @@ public sealed class GameEngine
             _clutchCount++;
             Emit(GameEventKind.TopOut, value: _clutchCount);
         }
+        else
+        {
+            // 正常生成 = Clutch 连击中断（TETR.IO 也是在这里清零）。
+            _clutchCount = 0;
+        }
 
         _piece = new ActivePiece(kind, rotation, x, y);
         _pieceId++;
@@ -1103,8 +1117,8 @@ public sealed class GameEngine
     {
         if (!_config.Clutch) return false;
 
-        // 对战：Clutch Clear 只在上一手消了行时才生效（TETR.IO 的规则）。
-        if (_config.Mode == GameMode.Versus && !_clutchEligible) return false;
+        // TETR.IO：Clutch Clear 只在上一手消了行时才生效（不限模式）。
+        if (!_clutchEligible) return false;
 
         for (var lift = 1; lift <= Board.BufferRows; lift++)
         {

@@ -28,6 +28,12 @@ public sealed class GarbageQueue
     /// <summary>Windup 最多拆几段。</summary>
     public const int WindupMaxSegments = 4;
 
+    /// <summary>Windup 每段的行数（TETR.IO 是 16 行拆成 4 段 x 4）。</summary>
+    public const int WindupChunkLines = 4;
+
+    /// <summary>单次攻击的容量上限 = 段数 x 每段行数（超出的部分直接丢掉，和 TETR.IO 一致）。</summary>
+    public const int MaxAttackLines = WindupMaxSegments * WindupChunkLines;
+
     /// <summary>待落垃圾达到这个数量就算危险。</summary>
     public const int DangerThreshold = 8;
 
@@ -102,7 +108,8 @@ public sealed class GarbageQueue
         for (var i = 0; i < WindupMaxSegments && remaining > 0; i++)
         {
             var isLast = i == WindupMaxSegments - 1;
-            var take = isLast ? remaining : Math.Min(4, remaining);
+            // 和 TETR.IO 一样：一批最多拆 4 段、每段 4 行，超过 16 行的部分丢掉。
+            var take = Math.Min(WindupChunkLines, remaining);
             var pieces = i == 0 ? WindupFirstDelayPieces : WindupDelayPieces;
             _segments.Add(new Segment
             {
@@ -111,6 +118,7 @@ public sealed class GarbageQueue
                 PiecesTotal = pieces,
             });
             remaining -= take;
+            if (isLast) remaining = 0;
         }
     }
 
