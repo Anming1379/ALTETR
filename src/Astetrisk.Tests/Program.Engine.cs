@@ -284,6 +284,66 @@ internal static partial class Program
                 board[x, 39] = PieceKind.J;
     }
 
+    /// <summary>
+    /// Spin 必须在**旋转那一刻**就判出来（TETR.IO 的 IsTSpin 就是这个时机），
+    /// 界面才能决定这一下播 spin 还是 rotate，而不是等方块固定。
+    /// </summary>
+    private static void TestSpinDetectedAtRotation()
+    {
+        var engine = NewEngine();
+        BuildTSpinDoubleCavity(engine);
+
+        // 先在坑口上方横着放一个 T，然后真的按一下旋转键转进槽里。
+        engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 3, 37, lastActionWasRotation: false);
+        var before = engine.RotationCount;
+
+        engine.Press(GameAction.RotateCW);
+
+        Assert(engine.RotationCount == before + 1, "按下旋转键应记一次成功旋转");
+        Assert(engine.RotationSpin == SpinKind.Full,
+            $"旋转当下就该判成完整 T-Spin，实际 {engine.RotationSpin}");
+    }
+
+    private static void TestPlainRotationIsNotSpinAtRotationTime()
+    {
+        var engine = NewEngine();
+        engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 4, 34, lastActionWasRotation: false);
+
+        engine.Press(GameAction.RotateCW);
+
+        Assert(engine.RotationCount == 1, "空地旋转也算成功旋转");
+        Assert(engine.RotationSpin == SpinKind.None,
+            $"平地旋转不该判成 Spin，实际 {engine.RotationSpin}");
+    }
+
+    /// <summary>转不动的时候不该记旋转次数（界面靠它决定出不出声音）。</summary>
+    private static void TestBlockedRotationDoesNotCount()
+    {
+        var engine = NewEngine();
+
+        // 只留一个 3 宽 2 高的空腔：T 横着塞得下，转起来（要 2 宽 3 高）一定撞墙。
+        for (var x = 0; x < Board.Width; x++)
+        for (var y = 36; y < Board.TotalRows; y++)
+            engine.Board[x, y] = PieceKind.J;                       // 地板
+
+        for (var x = 0; x < Board.Width; x++)
+            engine.Board[x, 32] = engine.Board[x, 33] = PieceKind.J; // 天花板
+
+        for (var y = 34; y <= 35; y++)
+            engine.Board[2, y] = engine.Board[6, y] = PieceKind.J;   // 两侧墙
+
+        engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 3, 34, lastActionWasRotation: false);
+        var before = engine.RotationCount;
+
+        // 只按 90 度两个方向：180 度的占位和 0 度完全一样，本来就能转成，不在这里验。
+        engine.Press(GameAction.RotateCW);
+        engine.Press(GameAction.RotateCCW);
+
+        Assert(engine.RotationCount == before,
+            $"转不动的旋转不该计数，实际从 {before} 变成 {engine.RotationCount}");
+        Assert(engine.RotationSpin == SpinKind.None, "转不动的旋转不该留下 Spin 判定");
+    }
+
     private static void TestTSpinDouble()
     {
         var engine = NewEngine();

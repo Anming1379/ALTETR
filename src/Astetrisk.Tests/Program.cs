@@ -50,6 +50,9 @@ internal static partial class Program
 
         Section("引擎：Spin 判定");
         TestTSpinDouble();
+        TestSpinDetectedAtRotation();
+        TestPlainRotationIsNotSpinAtRotationTime();
+        TestBlockedRotationDoesNotCount();
         TestAllMiniNonT();
         TestNoSpinWhenNotRotated();
         TestSpinSurvivesGravity();

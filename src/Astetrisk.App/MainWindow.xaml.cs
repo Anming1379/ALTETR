@@ -104,6 +104,12 @@ public partial class MainWindow : Window
         SourceInitialized += (_, _) => DarkTitleBar.Apply(this);
 
         _settings = AppStorage.Load("settings.json", () => new PlayerSettings());
+
+        // 锁定延迟 / 落地重置上限 / 预览数量属于手感基准，不开放调整：
+        // 老存档里如果存过别的值，统一拉回标准值，所有人的判定完全一致。
+        _settings.LockDelayMs = new PlayerSettings().LockDelayMs;
+        _settings.MaxLockResets = new PlayerSettings().MaxLockResets;
+        _settings.NextPreview = new PlayerSettings().NextPreview;
         _records = AppStorage.Load("records.json", () => new PlayerRecords());
 
         ActionText.RenderTransform = _actionScale;
@@ -769,6 +775,12 @@ public partial class MainWindow : Window
 
     private static bool _uiSoundsInstalled;
 
+    /// <summary>自检用：最近一次旋转按下之后的判定结果。</summary>
+    internal string LastRotationProbe = "none";
+
+    /// <summary>这一手旋转时已经播过 spin 音效了，固定时不用再补一声。</summary>
+    private bool _spinSoundPlayed;
+
     private void ShowScrim(bool show)
     {
         // 注意：这里不能直接用 Anim.FadeOut —— 它会把元素本身的 Visibility 设成 Collapsed，
@@ -963,6 +975,7 @@ public partial class MainWindow : Window
                 }
 
                 if (!isPlayer) SoundPool.Play("hdrop", volume * 0.8f);
+                if (isPlayer) _spinSoundPlayed = false;
 
                 break;
 
@@ -1226,10 +1239,6 @@ public partial class MainWindow : Window
             () => _settings.Sdf, v => { _settings.Sdf = v; ApplyZenLive(); },
             v => v == 0 ? "INFINITE" : $"{v}x");
 
-        ZenSlider("LOCK DELAY", "落地锁定", 0, 1000, 50,
-            () => _settings.LockDelayMs, v => { _settings.LockDelayMs = v; ApplyZenLive(); },
-            v => $"{v} MS");
-
         AddToggle(ZenRows, "GHOST", "幻影块", () => _settings.ShowGhost,
             v => { _settings.ShowGhost = v; ApplyZenLive(); });
 
@@ -1377,7 +1386,7 @@ public partial class MainWindow : Window
         SettingsRows.Children.Clear();
         _settingRefreshers.Clear();
 
-        var handling = AddSection("HANDLING", "手感", "DAS / ARR / 软降 / 锁定延迟");
+        var handling = AddSection("HANDLING", "手感", "DAS / ARR / 软降");
 
         AddSlider(handling, "DAS", "横移延迟", 0, 300, 5,
             () => _settings.DasMs, v => _settings.DasMs = v,
@@ -1391,19 +1400,7 @@ public partial class MainWindow : Window
             () => _settings.Sdf, v => _settings.Sdf = v,
             v => v == 0 ? "INFINITE" : $"{v}x");
 
-        AddSlider(handling, "LOCK DELAY", "落地锁定延迟", 0, 1000, 50,
-            () => _settings.LockDelayMs, v => _settings.LockDelayMs = v,
-            v => $"{v} MS");
-
-        AddSlider(handling, "LOCK RESETS", "落地重置上限", 0, 30, 1,
-            () => _settings.MaxLockResets, v => _settings.MaxLockResets = v,
-            v => $"{v}");
-
-        var display = AddSection("DISPLAY", "显示", "预览数量 / 幻影 / 网格");
-
-        AddSlider(display, "NEXT PREVIEW", "预览方块数", 1, 7, 1,
-            () => _settings.NextPreview, v => _settings.NextPreview = v,
-            v => $"{v}");
+        var display = AddSection("DISPLAY", "显示", "幻影 / 网格");
 
         AddToggle(display, "GHOST PIECE", "幻影落点",
             () => _settings.ShowGhost, v => _settings.ShowGhost = v);
@@ -2083,9 +2080,12 @@ public partial class MainWindow : Window
                 else if (result.Spin != SpinKind.None)
                 {
                     // 没消行的 Spin 也要有反馈：音效 + 侧边文字。
-                    SoundPool.Play("spin");
+                    // 旋转那一刻已经响过 spin 就不用再响（否则一次 Spin 两声）。
+                    if (!_spinSoundPlayed) SoundPool.Play("spin");
                     ShowActionText(result, now, 700);
                 }
+
+                _spinSoundPlayed = false;
 
                 break;
 
@@ -2214,6 +2214,39 @@ public partial class MainWindow : Window
 
     /// <summary>自检用：读取某个音效的播放次数。</summary>
     public int SoundPlayCount(string name) => SoundPool.PlayCount(name);
+
+    /// <summary>
+    /// 自检：把场地搭成 T-Spin Double 的槽，并把 T 摆在坑口上方，
+    /// 接下来按一下旋转键就能转进槽里（用来验证旋转当下的 spin 判定/音效）。
+    /// </summary>
+    internal void SetupSpinForSmoke()
+    {
+        if (_engine is null) return;
+
+        var board = _engine.Board;
+        board[5, 37] = PieceKind.J;
+
+        for (var x = 0; x < Astetrisk.Core.Board.Width; x++)
+        {
+            if (x != 4 && x != 5) board[x, 38] = PieceKind.J;
+            if (x != 4) board[x, 39] = PieceKind.J;
+        }
+
+        _engine.DebugPlace(PieceKind.T, Rotation.Zero, 3, 37);
+        Board.InvalidateVisual();
+    }
+
+    /// <summary>自检：把旋转当下的判定状态打出来。</summary>
+    internal string SpinProbeForSmoke()
+    {
+        if (_engine is not { } engine) return "spin=none";
+
+        var piece = engine.CurrentPiece;
+        return $"spinRot={engine.RotationSpin} rotCount={engine.RotationCount} " +
+               $"pending={engine.IsLockPending} progress={engine.LockProgress:0.00} " +
+               $"piece={(piece is null ? "null" : $"{piece.Value.Kind}/{piece.Value.Rotation}/{piece.Value.X},{piece.Value.Y}")} " +
+               $"lastRotation=[{LastRotationProbe}]";
+    }
 
     /// <summary>自检：走一遍真实的按钮事件，验证 hover / click 两个界面音效。</summary>
     internal void HoverMenuItemForSmoke()
@@ -2576,8 +2609,9 @@ public partial class MainWindow : Window
         if (e.IsRepeat) return; // DAS/ARR 由引擎自己算，忽略系统重复
         if (_engine is null) return;
 
+        var rotationsBefore = _engine.RotationCount;
         _engine.Press(action.Value);
-        PlayActionSound(action.Value);
+        PlayActionSound(action.Value, _engine, rotated: _engine.RotationCount != rotationsBefore);
     }
 
     private void OnPreviewKeyUp(object sender, KeyEventArgs e)
@@ -2636,7 +2670,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private static void PlayActionSound(GameAction action)
+    private void PlayActionSound(GameAction action, GameEngine engine, bool rotated)
     {
         switch (action)
         {
@@ -2648,7 +2682,26 @@ public partial class MainWindow : Window
             case GameAction.RotateCW:
             case GameAction.RotateCCW:
             case GameAction.Rotate180:
-                SoundPool.Play("rotate");
+                // 转成功了才出声；转成功而且当场就算 Spin（TETR.IO 的角判定 + 踢墙例外）
+                // 就放 spin，普通旋转才放 rotate。
+                LastRotationProbe =
+                    $"rotated={rotated} spin={engine.RotationSpin} " +
+                    $"piece={(engine.CurrentPiece is { } cp ? $"{cp.Kind}/{cp.Rotation}/{cp.X},{cp.Y}" : "null")} " +
+                    $"grounded={engine.IsLockPending}";
+
+                if (!rotated) break;
+
+                if (engine.RotationSpin != SpinKind.None)
+                {
+                    SoundPool.Play("spin");
+                    _spinSoundPlayed = true;
+                }
+                else
+                {
+                    SoundPool.Play("rotate");
+                    _spinSoundPlayed = false;
+                }
+
                 break;
             case GameAction.HardDrop:
                 SoundPool.Play("hdrop");

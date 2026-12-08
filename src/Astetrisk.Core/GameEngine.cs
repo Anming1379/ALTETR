@@ -268,6 +268,16 @@ public sealed class GameEngine
     /// <summary>是否正在落地锁定计时（方块贴着地面但还没固定）。</summary>
     public bool IsLockPending => _lockRunning && _piece is not null;
 
+    /// <summary>
+    /// 最近一次**成功旋转**当下的 Spin 判定（None 表示只是普通旋转）。
+    /// 注意这和固定时的判定可能不同：半空中转进槽里、靠之后的软降落下去的，
+    /// 旋转那一刻还不算 Spin，要到固定时才算。
+    /// </summary>
+    public SpinKind RotationSpin { get; private set; }
+
+    /// <summary>成功旋转的累计次数（界面用来判断这一下到底转没转成）。</summary>
+    public int RotationCount { get; private set; }
+
     /// <summary>预览队列（不含当前方块）。</summary>
     public bool CanUndo => _config.Mode == GameMode.Zen && _undoStack.Count > 0;
 
@@ -828,6 +838,14 @@ public sealed class GameEngine
             _piece = new ActivePiece(p.Kind, target, nx, ny);
             _lastActionWasRotation = true;
             _lastKick = kick;
+
+            // TETR.IO 是在**旋转的那一刻**就判断这一下算不算 Spin 的
+            // （IsTSpin 里先看能不能往下掉，再看角、再看踢了几格）。
+            // 所以这里当场判一次，界面才能在旋转的音效上就分出 spin / rotate，
+            // 而不是等方块固定了才知道。
+            RotationSpin = DetectSpin(_piece.Value, CurrentCells);
+            RotationCount++;
+
             AfterSuccessfulTransform();
             return _pieceId == id;
         }

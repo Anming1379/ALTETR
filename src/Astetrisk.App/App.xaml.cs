@@ -32,6 +32,8 @@ public partial class App : Application
         else if (e.Args.Contains("--smoke-about")) RunSmoke(window, "about");
         else if (e.Args.Contains("--smoke-keys")) RunSmoke(window, "keys");
         else if (e.Args.Contains("--smoke-hover")) RunSmoke(window, "hover");
+        else if (e.Args.Contains("--smoke-spin-sound")) RunSmoke(window, "spin-sound");
+        else if (e.Args.Contains("--smoke-spin-sound-plain")) RunSmoke(window, "spin-sound-plain");
         else if (e.Args.Contains("--smoke-ui-sound")) RunSmoke(window, "ui-sound");
         else if (e.Args.Contains("--smoke-lock")) RunSmoke(window, "lock");
         else if (e.Args.Contains("--smoke-lock-flash")) RunSmoke(window, "lock-flash");
@@ -228,6 +230,26 @@ public partial class App : Application
                 await Task.Delay(400);
                 break;
 
+            case "spin-sound":
+                // 转进 T-Spin 槽：应该只响 spin，不响 rotate；固定之后也不该补第二声。
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2300);
+                window.SetupSpinForSmoke();
+                // 顺时针旋转是 →（↑ 是 180°）。放好就立刻转，别给锁定计时留时间。
+                window.SimulateKey(System.Windows.Input.Key.Right, down: true);
+                window.SimulateKey(System.Windows.Input.Key.Right, down: false);
+                await Task.Delay(750);          // 等它自然锁定，验证不会重复响
+                break;
+
+            case "spin-sound-plain":
+                // 空地上转一下：应该只响 rotate。
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2300);
+                window.SimulateKey(System.Windows.Input.Key.Right, down: true);
+                window.SimulateKey(System.Windows.Input.Key.Right, down: false);
+                await Task.Delay(220);
+                break;
+
             case "ui-sound":
                 // 真的把鼠标移到一个菜单按钮上并点一下，验证 button-hover / button 两个音效。
                 await Task.Delay(900);
@@ -324,6 +346,8 @@ public partial class App : Application
                 $"running={window.IsRunning}\n" +
                 $"moveSounds={window.SoundPlayCount("move")}\n" +
                 $"uiHover={window.SoundPlayCount("ui_hover")} uiClick={window.SoundPlayCount("ui_click")}\n" +
+                $"spinSounds={window.SoundPlayCount("spin")} rotateSounds={window.SoundPlayCount("rotate")}\n" +
+                $"{window.SpinProbeForSmoke()}\n" +
                 $"sounds={window.LoadedSounds}\n" +
                 $"soundVoices={window.ReadyVoices}\n" +
                 $"countdownSounds={window.SoundPlayCount("countdown")}\n" +
