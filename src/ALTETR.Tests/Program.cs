@@ -96,6 +96,8 @@ internal static partial class Program
 
         Section("对战：顶出判定");
         TestGarbageFlagsFollowClearRows();
+        TestVersusGarbageRollsInOneByOne();
+        TestSingleLineComboDealsDamage();
         TestVersusEventsSurviveAFrame();
         TestVersusLockOutDoesNotKill();
         TestVersusBlockOutKills();

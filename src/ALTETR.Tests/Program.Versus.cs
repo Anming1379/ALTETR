@@ -396,6 +396,74 @@ internal static partial class Program
         Assert(engine.Board[0, 39] is null, "空行落下来还应该是空的");
     }
 
+    private static int CountGarbageRows(GameEngine engine)
+    {
+        var rows = 0;
+        for (var row = 0; row < Board.TotalRows; row++)
+        {
+            for (var x = 0; x < Board.Width; x++)
+            {
+                if (!engine.Board.IsGarbage(x, row)) continue;
+                rows++;
+                break;
+            }
+        }
+
+        return rows;
+    }
+
+    private static void TestVersusGarbageRollsInOneByOne()
+    {
+        // TETR.IO 默认是一行一行滚进来的，不是整块砸下来。
+        var engine = new GameEngine(VersusConfig(), 62);
+        engine.Update(1);
+
+        engine.ReceiveGarbage(6);
+        LockBottomPiece(engine);
+        LockBottomPiece(engine);
+
+        Assert(CountGarbageRows(engine) == 1, $"触发的那一刻应该只滚进 1 行，实际 {CountGarbageRows(engine)}");
+        Assert(engine.PendingGarbage == 0, "队列已经交给滚入了，不该还挂在待落里");
+
+        engine.Update(GameEngine.GarbageRollMs * 10);
+        Assert(CountGarbageRows(engine) == 6, $"滚完之后应该 6 行都在，实际 {CountGarbageRows(engine)}");
+    }
+
+    private static void TestSingleLineComboDealsDamage()
+    {
+        // TETR.IO 的 Multiplier 连击：base x (1 + 0.25x)；base 为 0 时改用 ln(1 + 1.25x)，
+        // 而且要 2 连以上才生效。所以"单消连击"到第 3 次才开始有 1 行输出。
+        var engine = new GameEngine(VersusConfig(), 63);
+        engine.Update(1);
+        engine.DebugSkipOpener();
+
+        var attacks = new List<int>();
+        var combos = new List<int>();
+
+        for (var round = 0; round < 7; round++)
+        {
+            var row = Board.TotalRows - 1 - round;
+            for (var x = 0; x < Board.Width; x++) engine.Board[x, row] = PieceKind.T;
+            engine.Board[Board.Width - 1, row] = null;
+            engine.Board[0, Board.TotalRows - 12] = PieceKind.T; // 留个孤块，避免全清
+
+            engine.DebugPlace(PieceKind.I, Rotation.R, Board.Width - 3, row - 3);
+            engine.DebugForceLock();
+
+            var events = engine.DrainEvents();
+            var lockEvent = events.First(e => e.Kind == GameEventKind.Lock);
+            var attack = events.FirstOrDefault(e => e.Kind == GameEventKind.Attack);
+
+            Assert(lockEvent.Lock!.Lines == 1, $"这一手应该是单消，实际 {lockEvent.Lock.Lines} 行");
+            combos.Add(lockEvent.Lock.Combo);
+            attacks.Add(attack.Value);
+        }
+
+        Assert(string.Join(",", combos) == "0,1,2,3,4,5,6", $"连击数应逐次 +1，实际 {string.Join(",", combos)}");
+        Assert(string.Join(",", attacks) == "0,0,1,1,1,1,2",
+            $"单消连击的伤害应符合 ln(1+1.25x)，实际 {string.Join(",", attacks)}");
+    }
+
     private static void TestVersusEventsSurviveAFrame()
     {
         // 回归：引擎是 1ms 一步、界面一帧取一次事件。

@@ -55,6 +55,12 @@ public sealed class GameEngine
 
     // ---- 对战：垃圾行 ----
     private readonly GarbageQueue _garbage;
+
+    /// <summary>垃圾是一行一行滚进来的，这是每行之间的间隔（毫秒）。</summary>
+    public const int GarbageRollMs = 40;
+
+    private int _rollRemaining;
+    private int _rollTimer;
     private readonly Random _garbageRandom;
 
     /// <summary>B2B Charging 攒下来的 Surge 行数，链一断就一次性砸出去。</summary>
@@ -371,6 +377,8 @@ public sealed class GameEngine
         _state = PlayState.Ready;
         _readyRemaining = _config.ReadyMs;
         _events.Clear();
+        _rollRemaining = 0;
+        _rollTimer = 0;
 
         _score = 0;
         _lines = 0;
@@ -430,9 +438,40 @@ public sealed class GameEngine
 
         _elapsedMs += deltaMs;
 
+        UpdateGarbageRoll(deltaMs);
+        if (_state != PlayState.Playing) return;
+
         UpdateHorizontal(deltaMs);
         UpdateFall(deltaMs);
         UpdateLock(deltaMs);
+    }
+
+    /// <summary>
+    /// 垃圾不是一次整块砸下来的：TETR.IO 默认会让它**一行一行滚进来**
+    /// （房间设置里那个"All garbage lines enter at once"是加速选项）。
+    /// </summary>
+    private void UpdateGarbageRoll(int deltaMs)
+    {
+        if (_config.Mode != GameMode.Versus || _rollRemaining <= 0) return;
+
+        _rollTimer -= deltaMs;
+        while (_rollTimer <= 0 && _rollRemaining > 0 && _state == PlayState.Playing)
+        {
+            _rollRemaining--;
+            _rollTimer += GarbageRollMs;
+            ApplyGarbage(1, emitEvent: false);
+        }
+    }
+
+    /// <summary>开始把一批垃圾一行一行压下来；整批只在开头报一次事件（音效/红框）。</summary>
+    private void StartGarbageRoll(int lines)
+    {
+        if (lines <= 0) return;
+
+        Emit(GameEventKind.Garbage, value: lines);
+        _rollRemaining = lines;
+        _rollTimer = 0;
+        UpdateGarbageRoll(0);
     }
 
     /// <summary>对手送来垃圾行。先入队，延迟到了才真的压下来。</summary>
@@ -857,7 +896,7 @@ public sealed class GameEngine
         if (_config.Mode == GameMode.Versus && _state == PlayState.Playing)
         {
             var incoming = _garbage.OnPiecePlaced();
-            if (incoming > 0) ApplyGarbage(incoming);
+            if (incoming > 0) StartGarbageRoll(incoming);
         }
     }
 
@@ -892,7 +931,9 @@ public sealed class GameEngine
     }
 
     /// <summary>垃圾真的压下来：整垛上移，当前方块跟着上移；顶不上去就判负。</summary>
-    private void ApplyGarbage(int lines)
+    private void ApplyGarbage(int lines) => ApplyGarbage(lines, emitEvent: true);
+
+    private void ApplyGarbage(int lines, bool emitEvent)
     {
         if (lines <= 0) return;
 
@@ -906,7 +947,7 @@ public sealed class GameEngine
                 _piece = null;
                 _pieceId++;
                 _state = PlayState.Finished;
-                Emit(GameEventKind.Garbage, value: lines);
+                if (emitEvent) Emit(GameEventKind.Garbage, value: lines);
                 Emit(GameEventKind.GameOver);
                 return;
             }
@@ -914,7 +955,7 @@ public sealed class GameEngine
             _piece = lifted;
         }
 
-        Emit(GameEventKind.Garbage, value: lines);
+        if (emitEvent) Emit(GameEventKind.Garbage, value: lines);
     }
 
     private void RecordUndo()
@@ -1123,7 +1164,7 @@ public sealed class GameEngine
     /// <summary>自检用：立刻锁定当前方块，走完整的消行 / 事件结算。</summary>
     public void DebugForceLock() => LockPiece();
 
-    /// <summary>自检用：直接压一批垃圾下来（跳过队列延迟）。</summary>
+    /// <summary>自检用：直接压一批垃圾下来（跳过队列延迟，一次性压完）。</summary>
     public void DebugApplyGarbage(int lines) => ApplyGarbage(lines);
 
     internal void DebugSetPiece(PieceKind kind, Rotation rotation, int x, int y, bool lastActionWasRotation)

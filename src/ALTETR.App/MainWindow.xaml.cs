@@ -217,7 +217,7 @@ public partial class MainWindow : Window
 
     /// <summary>自检用：让 AI 那边的场地边框亮一下红（垃圾落地的效果）。</summary>
     internal void FlashGarbageForSmoke() =>
-        VsAiBoard.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 4000, blink: true);
+        VsAiBoard.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 4000);
 
     /// <summary>自检用：冻住时钟，方便截图。</summary>
     internal void FreezeForSmoke() => _running = false;
@@ -847,7 +847,7 @@ public partial class MainWindow : Window
                 // 垃圾压下来：警告条重画 + 场地边缘闪一下红 + 复用原版的硬降声。
                 (isPlayer ? VsPlayerGarbage : VsAiGarbage).InvalidateVisual();
                 _garbageEventCount++;
-                board.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 420, blink: true);
+                board.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 360);
                 SoundPool.Play("hdrop", volume * 0.5f);
                 break;
 
