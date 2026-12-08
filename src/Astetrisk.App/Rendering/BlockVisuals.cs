@@ -48,7 +48,8 @@ public static class BlockVisuals
     private static readonly Color GarbageEdge = Darken(Hex("#585b70"), 0.36);
 
     private readonly record struct Key(
-        PieceKind Kind, int QuarterPixels, int ScaleKey, bool Ghost, BlockEdges Edges, bool Garbage = false);
+        PieceKind Kind, int QuarterPixels, int ScaleKey, bool Ghost, BlockEdges Edges,
+        bool Garbage = false, int Dim = 0);
 
     /// <summary>当前控件的 DPI 缩放。描边宽度按物理像素算，才能和网格线严丝合缝。</summary>
     private static double _pixelScale = 1;
@@ -57,6 +58,23 @@ public static class BlockVisuals
 
     private static readonly Dictionary<Key, DrawingGroup> FillCache = new();
     private static readonly Dictionary<Key, DrawingGroup> OutlineCache = new();
+
+    /// <summary>
+    /// 压暗档位：0..20（每档 5%）。分档是为了让 DrawingGroup 缓存不会按浮点数爆掉。
+    /// </summary>
+    private static int DimKey(double dim) =>
+        (int)Math.Round(Math.Clamp(dim, 0, 1) * 20);
+
+    /// <summary>整体压暗但保持色相：往黑色混合，不做灰度化。</summary>
+    private static Color Dimmed(Color color, int dimKey)
+    {
+        if (dimKey <= 0) return color;
+        var k = 1 - dimKey * 0.05;
+        return Color.FromRgb(
+            (byte)Math.Round(color.R * k),
+            (byte)Math.Round(color.G * k),
+            (byte)Math.Round(color.B * k));
+    }
 
     /// <summary>是否在格与格之间也画线。由设置项 CELL LINES 控制。</summary>
     public static bool CellLines { get; set; }
@@ -88,12 +106,15 @@ public static class BlockVisuals
 
     /// <summary>第一遍：铺填充。没有描边的那几条边会多铺半像素，消掉抗锯齿接缝。</summary>
     public static void DrawFill(
-        DrawingContext dc, PieceKind kind, double x, double y, double size, BlockEdges edges, bool garbage = false)
+        DrawingContext dc, PieceKind kind, double x, double y, double size, BlockEdges edges,
+        bool garbage = false, double dim = 0)
     {
-        var key = new Key(kind, (int)Math.Round(size * 4), (int)Math.Round(_pixelScale * 100), false, edges, garbage);
+        var dimKey = DimKey(dim);
+        var key = new Key(
+            kind, (int)Math.Round(size * 4), (int)Math.Round(_pixelScale * 100), false, edges, garbage, dimKey);
         if (!FillCache.TryGetValue(key, out var drawing))
         {
-            drawing = CreateFill(key.QuarterPixels / 4.0, edges, garbage ? GarbageFill : Fill[kind]);
+            drawing = CreateFill(key.QuarterPixels / 4.0, edges, Dimmed(garbage ? GarbageFill : Fill[kind], dimKey));
             FillCache[key] = drawing;
         }
 
@@ -111,17 +132,20 @@ public static class BlockVisuals
         double size,
         bool ghost,
         BlockEdges edges,
-        bool garbage = false)
+        bool garbage = false,
+        double dim = 0)
     {
         if (edges == BlockEdges.None) return;
 
-        var key = new Key(kind, (int)Math.Round(size * 4), (int)Math.Round(_pixelScale * 100), ghost, edges, garbage);
+        var dimKey = DimKey(dim);
+        var key = new Key(
+            kind, (int)Math.Round(size * 4), (int)Math.Round(_pixelScale * 100), ghost, edges, garbage, dimKey);
         if (!OutlineCache.TryGetValue(key, out var drawing))
         {
             drawing = CreateOutline(
                 key.QuarterPixels / 4.0, ghost, edges,
-                garbage ? GarbageFill : Fill[kind],
-                garbage ? GarbageEdge : Edge[kind]);
+                Dimmed(garbage ? GarbageFill : Fill[kind], dimKey),
+                Dimmed(garbage ? GarbageEdge : Edge[kind], dimKey));
             OutlineCache[key] = drawing;
         }
 

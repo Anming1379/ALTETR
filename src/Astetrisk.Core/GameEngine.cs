@@ -251,6 +251,23 @@ public sealed class GameEngine
     /// <summary>最后一次锁定时光块占的格子（界面用它定位 Spin 粒子）。</summary>
     public (int X, int Y)[] LastLockCells { get; private set; } = System.Array.Empty<(int X, int Y)>();
 
+    /// <summary>
+    /// 落地后锁定计时的进度（0 = 刚开始计时，1 = 该锁了）。没在计时就返回 0。
+    /// 界面拿它做"越接近自动锁定，方块越暗"的提示；
+    /// 玩家移动/旋转刷新锁定时间时，这个值会自动掉回 0。
+    /// </summary>
+    public double LockProgress
+    {
+        get
+        {
+            if (!_lockRunning || _lockDelayMs <= 0 || _piece is null) return 0;
+            return Math.Clamp((double)_lockElapsed / _lockDelayMs, 0, 1);
+        }
+    }
+
+    /// <summary>是否正在落地锁定计时（方块贴着地面但还没固定）。</summary>
+    public bool IsLockPending => _lockRunning && _piece is not null;
+
     /// <summary>预览队列（不含当前方块）。</summary>
     public bool CanUndo => _config.Mode == GameMode.Zen && _undoStack.Count > 0;
 

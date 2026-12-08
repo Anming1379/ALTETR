@@ -65,6 +65,8 @@ public partial class MainWindow : Window
     private const double MeteorGameLevel = 0.17;
 
     /// <summary>GitHub 地址（暂时是占位，等仓库建好换掉这里就行）。</summary>
+    private const string AuthorSiteUrl = "https://anming.parallaxis.cn/";
+
     private const string GitHubUrl = "https://github.com/Anming1379/Astetrisk";
 
     private PiecePreviewView[] NextPreviews => _nextPreviews ??= new[] { Next1, Next2, Next3, Next4, Next5 };
@@ -121,6 +123,7 @@ public partial class MainWindow : Window
             Opacity = 0.55,
         };
 
+        InstallUiSounds();
         ApplyDisplaySettings();
         ApplyKeyBindings();
         UpdateBestText();
@@ -764,6 +767,8 @@ public partial class MainWindow : Window
     /// <summary>幕布的世代号：淡出动画的回调只在"还是最新那一次"时才真的收起。</summary>
     private int _scrimToken;
 
+    private static bool _uiSoundsInstalled;
+
     private void ShowScrim(bool show)
     {
         // 注意：这里不能直接用 Anim.FadeOut —— 它会把元素本身的 Visibility 设成 Collapsed，
@@ -806,7 +811,7 @@ public partial class MainWindow : Window
     /// 把标题拆成一个个独立的字母，逐字炸开入场（结算页用）。
     /// </summary>
     private List<TextBlock> SplashTitle(Panel host, string text, Brush brush, double fontSize,
-        double startDelayMs, double staggerMs = 34)
+        double startDelayMs, double staggerMs = 18)
     {
         host.Children.Clear();
         var letters = new List<TextBlock>();
@@ -857,9 +862,9 @@ public partial class MainWindow : Window
 
         ShowScrim(true);
         Anim.RiseIn(VsRoundPanelTitle, 10, 260, 140);
-        Anim.GrowLine(VsRoundPanelRule, 360, 380);
+        Anim.GrowLine(VsRoundPanelRule, 150, 300);
 
-        var letters = SplashTitle(VsRoundPanelWinnerBox, winnerText, winnerBrush, 56, 240);
+        var letters = SplashTitle(VsRoundPanelWinnerBox, winnerText, winnerBrush, 56, 200);
         Anim.RiseIn(VsRoundPanelScore, 14, 340, 240 + letters.Count * 34 + 90);
 
         // 整场已经打完的话，声音交给最终结算页，别响两遍。
@@ -886,10 +891,10 @@ public partial class MainWindow : Window
 
         ShowScrim(true);
         Anim.RiseIn(VsResultTag, 10, 280, 140);
-        Anim.GrowLine(VsResultRule, 400, 420);
+        Anim.GrowLine(VsResultRule, 160, 320);
 
-        var letters = SplashTitle(VsResultTitleBox, winner == 1 ? "YOU WIN" : "AI WINS", titleBrush, 64, 260, 40);
-        Anim.RiseIn(VsResultDetail, 14, 340, 260 + letters.Count * 40 + 120);
+        var letters = SplashTitle(VsResultTitleBox, winner == 1 ? "YOU WIN" : "AI WINS", titleBrush, 64, 220, 22);
+        Anim.RiseIn(VsResultDetail, 14, 300, 220 + letters.Count * 22 + 90);
     }
 
     private void HandleVersusEvent(GameEvent gameEvent, long now, bool isPlayer)
@@ -914,6 +919,10 @@ public partial class MainWindow : Window
 
             case GameEventKind.Lock:
                 if (gameEvent.Lock is not { } result) break;
+
+                // 刚放下的那一块曝光闪一下（两边都要，AI 的操作也得看得见）。
+                var lockedCells = (isPlayer ? _match.Player : _match.Ai).LastLockCells;
+                if (lockedCells.Length > 0) board.FlashLocked(lockedCells);
 
                 if (isPlayer) CascadeVersusPreviews();
 
@@ -1848,13 +1857,25 @@ public partial class MainWindow : Window
     private void OnGithubClick(object sender, MouseButtonEventArgs e)
     {
         e.Handled = true;
+        OpenUrl(GitHubUrl);
+    }
+
+    private void OnWebsiteClick(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        OpenUrl(AuthorSiteUrl);
+    }
+
+    /// <summary>用系统默认浏览器打开链接；打不开就算了，不影响游戏。</summary>
+    private static void OpenUrl(string url)
+    {
         try
         {
-            Process.Start(new ProcessStartInfo(GitHubUrl) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
         catch
         {
-            // 没有默认浏览器就算了，不影响游戏。
+            // 没有默认浏览器 / 被安全软件拦了，静默失败。
         }
     }
 
@@ -1866,6 +1887,34 @@ public partial class MainWindow : Window
     }
 
     // ---------------------------------------------------------------- 主循环
+
+    /// <summary>
+    /// 给所有按钮挂上界面音效：鼠标掠过播 button-hover，真的按下播 button。
+    /// 用类级事件处理器，新增按钮不用单独写事件就自动有声音。
+    /// </summary>
+    private static void InstallUiSounds()
+    {
+        if (_uiSoundsInstalled) return;
+        _uiSoundsInstalled = true;
+
+        EventManager.RegisterClassHandler(
+            typeof(Button),
+            UIElement.MouseEnterEvent,
+            new MouseEventHandler((_, e) =>
+            {
+                if (e.OriginalSource is not Button { IsEnabled: true, IsVisible: true }) return;
+                SoundPool.Play("ui_hover", 0.4f);
+            }));
+
+        EventManager.RegisterClassHandler(
+            typeof(Button),
+            System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
+            new RoutedEventHandler((_, e) =>
+            {
+                if (e.OriginalSource is not Button { IsEnabled: true, IsVisible: true }) return;
+                SoundPool.Play("ui_click", 0.55f);
+            }));
+    }
 
     private void OnRendering(object? sender, EventArgs e)
     {
@@ -1994,6 +2043,9 @@ public partial class MainWindow : Window
 
             case GameEventKind.Lock:
                 if (ev.Lock is not { } result) break;
+
+                if (_engine is { } lockEngine && lockEngine.LastLockCells.Length > 0)
+                    Board.FlashLocked(lockEngine.LastLockCells);
 
                 CascadeNextPreviews();
 
@@ -2149,6 +2201,17 @@ public partial class MainWindow : Window
 
     /// <summary>自检用：读取某个音效的播放次数。</summary>
     public int SoundPlayCount(string name) => SoundPool.PlayCount(name);
+
+    /// <summary>自检：走一遍真实的按钮事件，验证 hover / click 两个界面音效。</summary>
+    internal void HoverMenuItemForSmoke()
+    {
+        var hover = new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = UIElement.MouseEnterEvent };
+        SettingsMenuButton.RaiseEvent(hover);
+
+        var click = new RoutedEventArgs(
+            System.Windows.Controls.Primitives.ButtonBase.ClickEvent, SettingsMenuButton);
+        SettingsMenuButton.RaiseEvent(click);
+    }
 
     public int LoadedSounds => SoundPool.LoadedCount;
 
@@ -2308,10 +2371,10 @@ public partial class MainWindow : Window
         // 标题逐字炸开：CLEAR 用强调色，GAME OVER 用警戒色。
         var titleText = cleared ? "CLEARED" : "GAME OVER";
         var titleBrush = (Brush)FindResource(cleared ? "AccentBrush" : "DangerBrush");
-        var letters = SplashTitle(ResultTitleBox, titleText, titleBrush, 52, 220, 30);
+        var letters = SplashTitle(ResultTitleBox, titleText, titleBrush, 52, 200, 18);
 
-        Anim.RiseIn(ResultDetail, 14, 320, 220 + letters.Count * 30 + 120);
-        Anim.RiseIn(ResultHint, 10, 300, 220 + letters.Count * 30 + 210);
+        Anim.RiseIn(ResultDetail, 14, 300, 200 + letters.Count * 18 + 90);
+        Anim.RiseIn(ResultHint, 10, 280, 200 + letters.Count * 18 + 170);
         Board.InvalidateVisual();
     }
 

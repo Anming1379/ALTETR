@@ -39,6 +39,16 @@ public static class SoundPool
         ["go"] = 1,
     };
 
+    /// <summary>
+    /// 界面音效：文件名不带 se_ 前缀，单独列一张表。
+    /// ui_hover = button-hover.wav（鼠标掠过按钮），ui_click = button.wav（真的按下）。
+    /// </summary>
+    private static readonly Dictionary<string, (string File, int Voices)> UiSounds = new()
+    {
+        ["ui_hover"] = ("button-hover.wav", 4),
+        ["ui_click"] = ("button.wav", 4),
+    };
+
     private static readonly Dictionary<string, float[]> Samples = new();
     private static readonly Dictionary<string, int> VoicesPerSound = new();
     private static readonly Dictionary<string, int> Counters = new();
@@ -78,6 +88,22 @@ public static class SoundPool
             catch
             {
                 // 单个音效损坏不影响其它音效。
+            }
+        }
+
+        foreach (var (name, sound) in UiSounds)
+        {
+            var path = Path.Combine(directory, sound.File);
+            if (!File.Exists(path)) continue;
+
+            try
+            {
+                Samples[name] = Decode(path);
+                VoicesPerSound[name] = sound.Voices;
+            }
+            catch
+            {
+                // 同上：坏一个不影响别的。
             }
         }
 

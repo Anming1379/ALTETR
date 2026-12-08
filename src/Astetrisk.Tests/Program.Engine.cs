@@ -698,6 +698,30 @@ internal static partial class Program
         Assert(engine.NextQueue.SequenceEqual(queueAfter), "重做后队列应与撤销前一致");
     }
 
+    private static void TestLockProgressFollowsLockTimer()
+    {
+        var engine = NewEngine(b => b.LockDelayMs = 400, GameMode.Zen);
+
+        // 悬空时不该有进度（还在天上，谈不上"要锁了"）。
+        engine.DebugSetPiece(PieceKind.O, Rotation.Zero, 4, Board.VisibleTopRow + 2, false);
+        Assert(engine.LockProgress <= 0.001, "方块还在空中时锁定进度应为 0");
+        Assert(!engine.IsLockPending, "方块还在空中时不应处于待锁定状态");
+
+        // 贴地：等一半锁定延迟，进度应该在一半附近。
+        engine.DebugSetPiece(PieceKind.O, Rotation.Zero, 4, Board.TotalRows - 2, false);
+        engine.Update(200);
+        Assert(engine.LockProgress > 0.45 && engine.LockProgress < 0.56,
+            $"锁定进度应约等于 0.5，实际 {engine.LockProgress:0.000}");
+        Assert(engine.CurrentPiece is not null, "锁定延迟没走完不应该固定");
+
+        // 落地后左右移动会刷新锁定时间：进度必须掉回 0，暗色也跟着退回去。
+        engine.Press(GameAction.MoveLeft);
+        Assert(engine.LockProgress <= 0.001, $"移动刷新锁定时间后进度应归零，实际 {engine.LockProgress:0.000}");
+        engine.Update(400);
+        Assert(engine.CurrentPiece is not null || engine.LockProgress <= 1,
+            "刷新后重新计时的进度不应越界");
+    }
+
     private static void TestZenTopsOutImmediately()
     {
         var engine = NewEngine(mode: GameMode.Zen);

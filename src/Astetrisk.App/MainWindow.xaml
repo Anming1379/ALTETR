@@ -198,19 +198,31 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" Orientation="Horizontal">
-                    <TextBlock Text="SETTINGS"
-                               FontFamily="{x:Static local:AppFonts.Display}"
-                               FontSize="26"
-                               Foreground="{StaticResource TextBrush}"
-                               VerticalAlignment="Bottom" />
-                    <TextBlock Text="设置"
-                               FontFamily="{x:Static local:AppFonts.Cjk}"
-                               FontSize="12"
-                               Margin="10,0,0,3"
-                               Foreground="{StaticResource DimBrush}"
-                               VerticalAlignment="Bottom" />
-                </StackPanel>
+                <Grid Grid.Row="0">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="SETTINGS"
+                                   FontFamily="{x:Static local:AppFonts.Display}"
+                                   FontSize="26"
+                                   Foreground="{StaticResource TextBrush}"
+                                   VerticalAlignment="Bottom" />
+                        <TextBlock Text="设置"
+                                   FontFamily="{x:Static local:AppFonts.Cjk}"
+                                   FontSize="12"
+                                   Margin="10,0,0,3"
+                                   Foreground="{StaticResource DimBrush}"
+                                   VerticalAlignment="Bottom" />
+                    </StackPanel>
+
+                    <!-- 关闭：图标按钮，不要边框 -->
+                    <Button Content="&#xE14C;"
+                            Style="{StaticResource IconButton}"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Margin="0,-6,-8,0"
+                            FontSize="24"
+                            ToolTip="关闭"
+                            Click="OnSettingsDone" />
+                </Grid>
 
                 <ScrollViewer Grid.Row="1"
                               Margin="0,14,0,0"
@@ -552,21 +564,21 @@
                            FontSize="10"
                            Foreground="{StaticResource DimBrush}" />
 
-                <Button Content="返回 / BACK"
-                        Style="{StaticResource MenuButton}"
+                <!-- 返回：只留一个箭头图标，不要边框 -->
+                <Button Content="&#xE5C4;"
+                        Style="{StaticResource IconButton}"
                         Click="OnVersusPickCancel"
-                        Height="38"
-                        Width="252"
-                        Padding="0"
-                        Margin="0,22,0,0"
-                        FontSize="11"
-                        HorizontalAlignment="Center" />
+                        HorizontalAlignment="Center"
+                        Margin="0,18,0,0"
+                        FontSize="22"
+                        ToolTip="返回" />
             </StackPanel>
         </Grid>
 
         <!-- 关于 -->
         <Grid x:Name="AboutRoot" Background="Transparent" Visibility="Collapsed">
-            <StackPanel Width="470" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Grid Width="470" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <StackPanel>
                 <TextBlock Text="Λstetrisk"
                            FontFamily="{x:Static local:AppFonts.Display}"
                            FontSize="40"
@@ -597,15 +609,44 @@
                         <ColumnDefinition Width="110" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
+                    <TextBlock Text="WEBSITE" Style="{StaticResource LabelText}" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="anming.parallaxis.cn"
+                                   FontSize="13"
+                                   Cursor="Hand"
+                                   Foreground="{StaticResource AccentBrush}"
+                                   MouseLeftButtonUp="OnWebsiteClick"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="&#xE895;"
+                                   FontFamily="{x:Static local:AppFonts.Icons}"
+                                   FontSize="13"
+                                   Margin="5,0,0,0"
+                                   Foreground="{StaticResource AccentBrush}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
                     <TextBlock Text="GITHUB" Style="{StaticResource LabelText}" VerticalAlignment="Center" />
-                    <TextBlock x:Name="AboutGithub"
-                               Grid.Column="1"
-                               Text="github.com/Anming1379/Astetrisk"
-                               FontSize="13"
-                               Cursor="Hand"
-                               Foreground="{StaticResource AccentBrush}"
-                               MouseLeftButtonUp="OnGithubClick"
-                               VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="AboutGithub"
+                                   Text="github.com/Anming1379/Astetrisk"
+                                   FontSize="13"
+                                   Cursor="Hand"
+                                   Foreground="{StaticResource AccentBrush}"
+                                   MouseLeftButtonUp="OnGithubClick"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="&#xE895;"
+                                   FontFamily="{x:Static local:AppFonts.Icons}"
+                                   FontSize="13"
+                                   Margin="5,0,0,0"
+                                   Foreground="{StaticResource AccentBrush}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
                 </Grid>
 
                 <Grid Margin="0,0,0,10">
@@ -630,15 +671,18 @@
                            LineHeight="19"
                            Text="本项目由 AI 协助开发，如有 bug 请及时向我们反馈 OvO！！" />
 
-                <Button Content="关闭 / CLOSE"
-                        Style="{StaticResource MenuButton}"
-                        Click="OnAboutClose"
-                        Height="36"
-                        Padding="26,8"
-                        FontSize="12"
-                        Margin="0,26,0,0"
-                        HorizontalAlignment="Left" />
             </StackPanel>
+
+            <!-- 关闭：图标按钮，不要边框 -->
+            <Button Content="&#xE14C;"
+                    Style="{StaticResource IconButton}"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,-10,-46,0"
+                    FontSize="24"
+                    ToolTip="关闭"
+                    Click="OnAboutClose" />
+          </Grid>
         </Grid>
 
         <!-- 主菜单 -->
@@ -688,7 +732,8 @@
                             Style="{StaticResource MenuButton}"
                             Click="OnVersus"
                             Margin="0,0,0,10" />
-                    <Button Content="SETTINGS"
+                    <Button x:Name="SettingsMenuButton"
+                            Content="SETTINGS"
                             Style="{StaticResource MenuButton}"
                             Click="OnSettings" />
                 </StackPanel>
@@ -714,15 +759,13 @@
 
         <!-- Zen 右侧设置抽屉：点右上角的把手展开，改动立刻生效 -->
         <Button x:Name="ZenTab"
-                Content="≡"
-                Style="{StaticResource MenuButton}"
+                Content="&#xE429;"
+                Style="{StaticResource IconButton}"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Top"
-                Margin="0,14,14,0"
-                Width="34"
-                Height="34"
-                Padding="0"
-                FontSize="17"
+                Margin="0,10,10,0"
+                FontSize="22"
+                ToolTip="Zen 设置"
                 Visibility="Collapsed"
                 Click="OnZenTabClick" />
 
@@ -740,18 +783,29 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <StackPanel>
-                    <TextBlock Text="ZEN"
-                               FontFamily="{x:Static local:AppFonts.Display}"
-                               FontSize="20"
-                               Foreground="{StaticResource TextBrush}" />
-                    <TextBlock Text="改动立刻生效"
-                               Margin="0,4,0,0"
-                               FontFamily="{x:Static local:AppFonts.Cjk}"
-                               FontSize="10"
-                               Foreground="{StaticResource DimBrush}" />
-                    <Border Height="1" Margin="0,12,0,0" Background="{StaticResource PanelBorderBrush}" />
-                </StackPanel>
+                <Grid>
+                    <StackPanel>
+                        <TextBlock Text="ZEN"
+                                   FontFamily="{x:Static local:AppFonts.Display}"
+                                   FontSize="20"
+                                   Foreground="{StaticResource TextBrush}" />
+                        <TextBlock Text="改动立刻生效"
+                                   Margin="0,4,0,0"
+                                   FontFamily="{x:Static local:AppFonts.Cjk}"
+                                   FontSize="10"
+                                   Foreground="{StaticResource DimBrush}" />
+                        <Border Height="1" Margin="0,12,0,0" Background="{StaticResource PanelBorderBrush}" />
+                    </StackPanel>
+
+                    <Button Content="&#xE14C;"
+                            Style="{StaticResource IconButton}"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Margin="0,-8,-8,0"
+                            FontSize="20"
+                            ToolTip="收起"
+                            Click="OnZenCloseClick" />
+                </Grid>
 
                 <ScrollViewer Grid.Row="1"
                               Margin="0,8,0,0"
@@ -760,14 +814,6 @@
                     <StackPanel x:Name="ZenRows" Margin="0,4,0,0" />
                 </ScrollViewer>
 
-                <Button Grid.Row="2"
-                        Content="CLOSE"
-                        Style="{StaticResource MenuButton}"
-                        Margin="0,14,0,0"
-                        Height="36"
-                        Padding="0,8"
-                        FontSize="11"
-                        Click="OnZenCloseClick" />
             </Grid>
         </Grid>
 

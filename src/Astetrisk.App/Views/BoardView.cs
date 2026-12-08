@@ -127,6 +127,19 @@ public sealed class BoardView : FrameworkElement
             _cellFlashes.Add(new CellFlash(x, y, _now, 90));
     }
 
+    /// <summary>
+    /// 方块刚落地固定：整块"曝光"闪一下（白闪 120ms，先满再迅速收掉）。
+    /// 用的是已固定的格子坐标，所以闪的就是刚放下去的那一块。
+    /// </summary>
+    public void FlashLocked(IEnumerable<(int X, int Y)> cells)
+    {
+        foreach (var (x, y) in cells)
+            _cellFlashes.Add(new CellFlash(x, y, _now, LockFlashMs));
+    }
+
+    /// <summary>落地曝光的时长。</summary>
+    public const long LockFlashMs = 120;
+
     private static double EaseOutCubic(double t)
     {
         t = Math.Clamp(t, 0, 1);
@@ -255,6 +268,11 @@ public sealed class BoardView : FrameworkElement
         var activeCells = activeKind is null ? Array.Empty<(int X, int Y)>() : engine.CurrentCells;
         var activeSet = new HashSet<(int X, int Y)>(activeCells);
 
+        // 落地锁定计时：方块贴地后随着剩余时间一点点变暗，玩家一眼就能看出"要锁了"。
+        // 移动/旋转会刷新锁定时间，进度掉回 0，暗色也就跟着退回去。
+        // 最暗只压到 38%，再暗就分不清是什么方块了。
+        var lockDim = 0.38 * engine.LockProgress;
+
         // 2) 当前方块：填充
         if (activeKind is not null)
         {
@@ -264,7 +282,7 @@ public sealed class BoardView : FrameworkElement
                 if (screenRow < 0 || screenRow >= Board.VisibleRows) continue;
                 BlockVisuals.DrawFill(
                     dc, activeKind.Value, originX + x * cell, originY + screenRow * cell, cell,
-                    BlockVisuals.Of(activeSet, x, row));
+                    BlockVisuals.Of(activeSet, x, row), dim: lockDim);
             }
         }
 
@@ -342,7 +360,7 @@ public sealed class BoardView : FrameworkElement
                 if (screenRow < 0 || screenRow >= Board.VisibleRows) continue;
                 BlockVisuals.DrawOutline(
                     dc, activeKind.Value, originX + x * cell, originY + screenRow * cell, cell, false,
-                    BlockVisuals.Of(activeSet, x, row));
+                    BlockVisuals.Of(activeSet, x, row), dim: lockDim);
             }
 
             // 当前方块有部分在可见区之上时，在顶边画一条淡淡的提示线。
@@ -350,16 +368,21 @@ public sealed class BoardView : FrameworkElement
                 dc.DrawRectangle(OffscreenHintBrush, null, new Rect(originX, originY, boardWidth, 1));
         }
 
-        // 锁定闪光。
+        // 锁定闪光（落地曝光）。
         foreach (var flash in _cellFlashes)
         {
             var screenRow = flash.Row - Board.VisibleTopRow;
             if (screenRow < 0 || screenRow >= Board.VisibleRows) continue;
 
-            var progress = (double)(_now - flash.Start) / flash.Duration;
-            var fade = 1 - Math.Clamp(progress, 0, 1);
-            // 缓出：一亮就收，尾巴干干净净，不留一片灰。
-            var alpha = (byte)Math.Clamp(210 * fade * fade * fade, 0, 255);
+            var progress = Math.Clamp((double)(_now - flash.Start) / flash.Duration, 0, 1);
+
+            // 落地曝光：前 25% 保持接近全白（"喀"地一下），后面飞快收干净。
+            var exposure = progress < 0.25
+                ? 1
+                : Math.Pow(1 - (progress - 0.25) / 0.75, 3);
+            var alpha = (byte)Math.Clamp(Math.Round(238 * exposure), 0, 255);
+            if (alpha == 0) continue;
+
             var brush = Frozen(Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF));
             dc.DrawRectangle(brush, null,
                 new Rect(originX + flash.X * cell + 1, originY + screenRow * cell + 1, cell - 2, cell - 2));

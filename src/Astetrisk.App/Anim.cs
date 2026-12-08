@@ -63,10 +63,17 @@ public static class Anim
     /// 逐字炸开入场：每个字从下方弹上来、带回弹，适合结算页的标题。
     /// 调用方负责把文字拆成一个个独立的 TextBlock。
     /// </summary>
-    public static void Splash(FrameworkElement element, double delayMs = 0, double from = 26, double milliseconds = 420)
+    /// <summary>很硬的缓出：前 20% 就把大部分位移走完，剩下"啪"一下刹住，没有回弹。</summary>
+    private static IEasingFunction HardEase() => new QuinticEase { EasingMode = EasingMode.EaseOut };
+
+    /// <summary>
+    /// 逐字炸开的入场：字号从大一点点压回正常、位置从下方猛地上来、不透明度线性"啪"一下到位。
+    /// 全程不回弹 —— 回弹（BackEase）看着软绵绵的，这里要的是干脆。
+    /// </summary>
+    public static void Splash(FrameworkElement element, double delayMs = 0, double from = 10, double milliseconds = 125)
     {
         var translate = new TranslateTransform(0, from);
-        var scale = new ScaleTransform(0.72, 0.72);
+        var scale = new ScaleTransform(1.14, 1.14);
         var group = new TransformGroup();
         group.Children.Add(scale);
         group.Children.Add(translate);
@@ -77,42 +84,39 @@ public static class Anim
 
         var begin = TimeSpan.FromMilliseconds(delayMs);
         var duration = TimeSpan.FromMilliseconds(milliseconds);
-        var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.55 };
 
+        // 不透明度：线性、只用一半时长，字几乎是一瞬间出现的（"砍"进来的感觉）。
         element.BeginAnimation(
             UIElement.OpacityProperty,
-            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(milliseconds * 0.55))
+            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(milliseconds * 0.45))
             {
                 BeginTime = begin,
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
             });
 
         translate.BeginAnimation(
             TranslateTransform.YProperty,
-            new DoubleAnimation(from, 0, duration) { BeginTime = begin, EasingFunction = ease });
+            new DoubleAnimation(from, 0, duration) { BeginTime = begin, EasingFunction = HardEase() });
 
         scale.BeginAnimation(
             ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(0.72, 1, duration) { BeginTime = begin, EasingFunction = ease });
+            new DoubleAnimation(1.14, 1, duration) { BeginTime = begin, EasingFunction = HardEase() });
         scale.BeginAnimation(
             ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(0.72, 1, duration) { BeginTime = begin, EasingFunction = ease });
+            new DoubleAnimation(1.14, 1, duration) { BeginTime = begin, EasingFunction = HardEase() });
     }
 
-    /// <summary>一条横线从中间往两边长出来。</summary>
-    public static void GrowLine(FrameworkElement element, double milliseconds = 320, double delayMs = 0)
+    public static void GrowLine(FrameworkElement element, double milliseconds = 150, double delayMs = 0)
     {
         var scale = new ScaleTransform(0, 1);
         element.RenderTransform = scale;
         element.RenderTransformOrigin = new Point(0.5, 0.5);
 
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         scale.BeginAnimation(
             ScaleTransform.ScaleXProperty,
             new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(milliseconds))
             {
                 BeginTime = TimeSpan.FromMilliseconds(delayMs),
-                EasingFunction = ease,
+                EasingFunction = HardEase(),
             });
     }
 

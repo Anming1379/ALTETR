@@ -125,6 +125,7 @@ internal static partial class Program
         TestUndoAfterMove();
         TestUndoFuzz();
         TestZenTopsOutImmediately();
+        TestLockProgressFollowsLockTimer();
 
         FlushSection();
         Console.WriteLine();

@@ -32,6 +32,9 @@ public partial class App : Application
         else if (e.Args.Contains("--smoke-about")) RunSmoke(window, "about");
         else if (e.Args.Contains("--smoke-keys")) RunSmoke(window, "keys");
         else if (e.Args.Contains("--smoke-hover")) RunSmoke(window, "hover");
+        else if (e.Args.Contains("--smoke-ui-sound")) RunSmoke(window, "ui-sound");
+        else if (e.Args.Contains("--smoke-lock")) RunSmoke(window, "lock");
+        else if (e.Args.Contains("--smoke-lock-flash")) RunSmoke(window, "lock-flash");
         else if (e.Args.Contains("--smoke-zen")) RunSmoke(window, "zen");
         else if (e.Args.Contains("--smoke-zen-open")) RunSmoke(window, "zen-open");
         else if (e.Args.Contains("--smoke-versus")) RunSmoke(window, "versus");
@@ -87,6 +90,25 @@ public partial class App : Application
                 await Task.Delay(2300);         // 等倒计时结束、场景稳定
                 window.Dispatcher.Invoke(() => window.SmokeEffects());
                 await Task.Delay(70);
+                break;
+
+            case "lock":
+                // 软降到地面后停在锁定计时中途，验证"越接近锁定越暗"。
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2300);
+                window.SimulateKey(System.Windows.Input.Key.W, down: true);
+                await Task.Delay(30);
+                window.SimulateKey(System.Windows.Input.Key.W, down: false);
+                await Task.Delay(300);
+                break;
+
+            case "lock-flash":
+                // 硬降刚落地的那一瞬间，验证曝光闪。
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2300);
+                window.SimulateKey(System.Windows.Input.Key.S, down: true);
+                window.SimulateKey(System.Windows.Input.Key.S, down: false);
+                await Task.Delay(45);
                 break;
 
             case "undo":
@@ -197,6 +219,13 @@ public partial class App : Application
                 await Task.Delay(400);
                 break;
 
+            case "ui-sound":
+                // 真的把鼠标移到一个菜单按钮上并点一下，验证 button-hover / button 两个音效。
+                await Task.Delay(900);
+                window.HoverMenuItemForSmoke();
+                await Task.Delay(450);
+                break;
+
             case "keys":
                 window.OpenSettingsForSmoke();
                 await Task.Delay(300);
@@ -285,6 +314,7 @@ public partial class App : Application
                 $"score={window.EngineScore}\n" +
                 $"running={window.IsRunning}\n" +
                 $"moveSounds={window.SoundPlayCount("move")}\n" +
+                $"uiHover={window.SoundPlayCount("ui_hover")} uiClick={window.SoundPlayCount("ui_click")}\n" +
                 $"sounds={window.LoadedSounds}\n" +
                 $"soundVoices={window.ReadyVoices}\n" +
                 $"countdownSounds={window.SoundPlayCount("countdown")}\n" +
