@@ -16,6 +16,7 @@ public sealed class BoardView : FrameworkElement
     private readonly List<CellFlash> _cellFlashes = new();
     private long _now;
     private long _pulseStart = -1;
+    private bool _pulseBlink;
     private long _pulseDuration;
     private Color _pulseColor = Colors.White;
 
@@ -84,6 +85,9 @@ public sealed class BoardView : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>自检用：边框闪光的剩余时间（-1 = 没在闪）。</summary>
+    public long PulseAge => _pulseStart < 0 ? -1 : _now - _pulseStart;
+
     public void ResetEffects()
     {
         _rowFlashes.Clear();
@@ -93,11 +97,12 @@ public sealed class BoardView : FrameworkElement
     }
 
     /// <summary>边框脉冲：四消 / 全清时给场地边缘来一下，方块本身不动。</summary>
-    public void Pulse(Color color, double milliseconds = 420)
+    public void Pulse(Color color, double milliseconds = 420, bool blink = false)
     {
         _pulseStart = _now;
         _pulseDuration = (long)milliseconds;
         _pulseColor = color;
+        _pulseBlink = blink;
         InvalidateVisual();
     }
 
@@ -346,10 +351,29 @@ public sealed class BoardView : FrameworkElement
             else
             {
                 var progress = (double)age / _pulseDuration;
-                var alpha = (byte)Math.Clamp(255 * (1 - progress), 0, 255);
-                var pen = new Pen(new SolidColorBrush(Color.FromArgb(alpha, _pulseColor.R, _pulseColor.G, _pulseColor.B)), 3);
+
+                // blink = 闪两下（垃圾压下来用这个，比单次淡出更容易被注意到）。
+                var curve = _pulseBlink
+                    ? Math.Abs(Math.Cos(progress * Math.PI * 2)) * (1 - progress * 0.55)
+                    : 1 - progress;
+
+                var alpha = (byte)Math.Clamp(255 * curve, 0, 255);
+                const double thickness = 3;
+                var pen = new Pen(
+                    new SolidColorBrush(Color.FromArgb(alpha, _pulseColor.R, _pulseColor.G, _pulseColor.B)),
+                    thickness);
                 pen.Freeze();
-                dc.DrawRectangle(null, pen, new Rect(originX - 1.5, originY - 1.5, boardWidth + 3, boardHeight + 3));
+
+                // 描边是以路径为中心向两边各画一半的，所以矩形要往内缩半个笔宽，
+                // 否则整圈都会画到控件外面被裁掉（以前就是这么"看不见"的）。
+                dc.DrawRectangle(
+                    null,
+                    pen,
+                    new Rect(
+                        originX + thickness / 2,
+                        originY + thickness / 2,
+                        boardWidth - thickness,
+                        boardHeight - thickness));
             }
         }
     }

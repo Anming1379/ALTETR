@@ -9,22 +9,30 @@ internal static partial class Program
 
     private static void TestGarbageQueueBasic()
     {
-        var queue = new GarbageQueue(500);
+        var queue = new GarbageQueue(GarbageQueue.DefaultDelayPieces);
 
         Assert(queue.Pending == 0, "空队列应该没有待落垃圾");
 
         queue.Send(3);
         Assert(queue.Pending == 3, $"收到 3 行后待落应为 3，实际 {queue.Pending}");
+        Assert(queue.PiecesRemaining == GarbageQueue.DefaultDelayPieces,
+            $"刚收到时应该还要再放 {GarbageQueue.DefaultDelayPieces} 块");
 
-        Assert(queue.Update(400) == 0, "延迟没到不该落下");
-        Assert(queue.Update(100) == 3, $"延迟到了应该落下 3 行，实际 {queue.Update(0)}");
+        // 延迟是按"块"算的：放第 1 块还不落。
+        Assert(queue.OnPiecePlaced() == 0, "放到第 1 块还不该落下");
+        Assert(queue.Pending == 3, "还没到时候，待落仍是 3 行");
+
+        Assert(queue.OnPiecePlaced() == 3, "放到第 2 块才落下 3 行");
         Assert(queue.Pending == 0, "落下之后队列应清空");
         Assert(!queue.IsDanger, "空队列不该是危险状态");
+
+        // 队列空的时候再放块，什么都不该发生。
+        Assert(queue.OnPiecePlaced() == 0, "空队列放块应返回 0");
     }
 
     private static void TestGarbageQueueCancel()
     {
-        var queue = new GarbageQueue(500);
+        var queue = new GarbageQueue(GarbageQueue.DefaultDelayPieces);
 
         queue.Send(4);
         Assert(queue.Cancel(2) == 2, "应抵消 2 行");
@@ -33,31 +41,36 @@ internal static partial class Program
         Assert(queue.Cancel(5) == 2, "抵消超过待落时只吃到 2 行");
         Assert(queue.Pending == 0, "全抵消后队列应清空");
         Assert(queue.Cancel(3) == 0, "空队列抵消应返回 0");
-        Assert(queue.Update(1000) == 0, "抵消光了就不该再落下");
+        Assert(queue.OnPiecePlaced() == 0, "抵消光了就不该再落下");
     }
 
     private static void TestGarbageQueueWindup()
     {
         var queue = new GarbageQueue(500);
 
-        // 9 行触发 Windup：4 + 4 + 1
+        // 9 行触发 Windup：4 + 4 + 1，第一段等 3 块，之后每段等 2 块。
         queue.Send(9);
         Assert(queue.Pending == 9, $"Windup 只是拆段，总数仍是 9，实际 {queue.Pending}");
         Assert(queue.Segments.Length == 3, $"9 行应拆成 3 段，实际 {queue.Segments.Length} 段");
         Assert(string.Join(",", queue.Segments) == "4,4,1", $"分段应为 4,4,1，实际 {string.Join(",", queue.Segments)}");
+        Assert(queue.PiecesRemaining == GarbageQueue.WindupFirstDelayPieces,
+            $"第一段应该等 {GarbageQueue.WindupFirstDelayPieces} 块");
 
-        Assert(queue.Update(900) == 0, "Windup 第一段要等 1000ms");
-        Assert(queue.Update(100) == 4, "1000ms 时落下第一段 4 行");
+        Assert(queue.OnPiecePlaced() == 0, "第 1 块还不落");
+        Assert(queue.OnPiecePlaced() == 0, "第 2 块还不落");
+        Assert(queue.OnPiecePlaced() == 4, "第 3 块落下第一段 4 行");
 
-        Assert(queue.Update(400) == 0, "第二段要再等 500ms");
-        Assert(queue.Update(100) == 4, "第二段落下 4 行");
-        Assert(queue.Update(500) == 1, "最后一段落下剩余 1 行");
+        Assert(queue.OnPiecePlaced() == 0, "第二段要再等 2 块");
+        Assert(queue.OnPiecePlaced() == 4, "再放 2 块落下第二段 4 行");
+
+        Assert(queue.OnPiecePlaced() == 0, "最后一段也要等 2 块");
+        Assert(queue.OnPiecePlaced() == 1, "最后落下剩余 1 行");
         Assert(queue.Pending == 0, "全部落完后队列应清空");
     }
 
     private static void TestGarbageQueueWindupCap()
     {
-        var queue = new GarbageQueue(500);
+        var queue = new GarbageQueue(GarbageQueue.DefaultDelayPieces);
 
         // 21 行：4 + 4 + 4 + 9（最多拆 4 段，剩下的全塞最后一段）
         queue.Send(21);
@@ -186,12 +199,21 @@ internal static partial class Program
         Assert(engine.PendingGarbage == 3, $"收到 3 行后待落应为 3，实际 {engine.PendingGarbage}");
         Assert(engine.GarbageIsDanger == false, "3 行还不算危险");
 
-        // 延迟没到之前场地是干净的。
-        engine.Update(GarbageQueue.DefaultDelayMs - 50);
-        Assert(engine.Board[0, Board.TotalRows - 1] is null, "延迟没到不该压垃圾");
+        // 时间再久也不会自己落下来——延迟是按方块个数算的。
+        engine.Update(5000);
+        Assert(engine.PendingGarbage == 3, "光等时间不该压垃圾");
 
-        engine.Update(60);
-        Assert(engine.Board[0, Board.TotalRows - 1] is not null, "延迟到了应该压上垃圾");
+        // 放够 DefaultDelayPieces 块才会落。
+        for (var i = 1; i < GarbageQueue.DefaultDelayPieces; i++)
+        {
+            LockBottomPiece(engine);
+            Assert(engine.PendingGarbage == 3, "放得还不够，不该压垃圾");
+        }
+
+        LockBottomPiece(engine);
+        Assert(engine.PendingGarbage == 0, "放够了应该压上垃圾");
+        Assert(engine.Board.IsGarbage(0, Board.TotalRows - 1) || engine.Board.IsGarbage(1, Board.TotalRows - 1),
+            "垃圾行应该带着垃圾标记压进来");
 
         var events = engine.DrainEvents();
         Assert(events.Any(e => e.Kind == GameEventKind.Garbage && e.Value == 3),
@@ -208,11 +230,18 @@ internal static partial class Program
         var before = engine.CurrentPiece!.Value.Y;
 
         engine.ReceiveGarbage(2);
-        engine.Update(GarbageQueue.DefaultDelayMs + 10);
+        engine.DebugApplyGarbage(2);
 
         Assert(engine.CurrentPiece is not null, "垃圾压上来不该让方块消失");
         Assert(engine.CurrentPiece!.Value.Y == before - 2,
             $"当前方块应跟着上移 2 行，{before} -> {engine.CurrentPiece.Value.Y}");
+    }
+
+    /// <summary>在场地左下角锁一块 T，用来推进"垃圾延迟"的方块计数。</summary>
+    private static void LockBottomPiece(GameEngine engine)
+    {
+        engine.DebugPlace(PieceKind.T, Rotation.Zero, 0, Board.TotalRows - 2);
+        engine.DebugForceLock();
     }
 
     /// <summary>铺一条"只差 x=9 一列就满"的四行井，并在上面留一个孤块避免判成 All Clear。</summary>
@@ -294,7 +323,7 @@ internal static partial class Program
             engine.Board[x, row] = PieceKind.T;
 
         engine.ReceiveGarbage(20);
-        engine.Update(GarbageQueue.WindupFirstDelayMs + 10);
+        engine.DebugApplyGarbage(20);
 
         var events = engine.DrainEvents();
         Assert(events.Any(e => e.Kind == GameEventKind.GameOver), "被垃圾压到顶部应该判定顶出");

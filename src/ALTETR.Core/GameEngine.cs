@@ -111,7 +111,7 @@ public sealed class GameEngine
         _config = config;
         Seed = seed;
         _bag = new SevenBag(seed);
-        _garbage = new GarbageQueue(config.GarbageDelayMs);
+        _garbage = new GarbageQueue(config.GarbageDelayPieces);
         _garbageRandom = new Random(seed * 31 + 7);
         Reset();
     }
@@ -176,6 +176,9 @@ public sealed class GameEngine
 
     /// <summary>待落垃圾的倒计时进度：1 = 刚收到，0 = 马上落下。</summary>
     public double GarbageTimerFraction => _garbage.TimerFraction;
+
+    /// <summary>队首那批垃圾还要再放几块才会压下来。</summary>
+    public int GarbagePiecesRemaining => _garbage.PiecesRemaining;
 
     /// <summary>还在 Windup 里（大攻击一段一段落）。</summary>
     public bool GarbageIsWindup => _garbage.IsWindup;
@@ -426,16 +429,6 @@ public sealed class GameEngine
         if (_state != PlayState.Playing) return;
 
         _elapsedMs += deltaMs;
-
-        if (_config.Mode == GameMode.Versus)
-        {
-            var incoming = _garbage.Update(deltaMs);
-            if (incoming > 0)
-            {
-                ApplyGarbage(incoming);
-                if (_state != PlayState.Playing) return;
-            }
-        }
 
         UpdateHorizontal(deltaMs);
         UpdateFall(deltaMs);
@@ -858,6 +851,14 @@ public sealed class GameEngine
         _lastActionWasRotation = false;
         _lockResets = 0;
         SpawnNext();
+
+        // 垃圾延迟是按"放下的方块数"算的：这一块放完，才轮到它倒计时。
+        // 放在 SpawnNext 之后压，新生成的那块才会跟着一起被顶上去。
+        if (_config.Mode == GameMode.Versus && _state == PlayState.Playing)
+        {
+            var incoming = _garbage.OnPiecePlaced();
+            if (incoming > 0) ApplyGarbage(incoming);
+        }
     }
 
     /// <summary>
@@ -1121,6 +1122,9 @@ public sealed class GameEngine
 
     /// <summary>自检用：立刻锁定当前方块，走完整的消行 / 事件结算。</summary>
     public void DebugForceLock() => LockPiece();
+
+    /// <summary>自检用：直接压一批垃圾下来（跳过队列延迟）。</summary>
+    public void DebugApplyGarbage(int lines) => ApplyGarbage(lines);
 
     internal void DebugSetPiece(PieceKind kind, Rotation rotation, int x, int y, bool lastActionWasRotation)
     {

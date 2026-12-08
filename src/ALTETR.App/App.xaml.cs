@@ -101,10 +101,10 @@ public partial class App : Application
                 await Task.Delay(700);
                 window.StartVersusForSmoke(Altetr.Core.Ai.BotLevel.Normal);
                 await Task.Delay(1200);
+                // 塞点垃圾再跑：这样跑完 AI 那边会真的被压上垃圾（能验到红框 + 音效）
+                window.QueueGarbageForSmoke(5, 11);
                 // 跳过倒计时，让两边真的开始落子，截图才看得出对战在跑
                 window.AdvanceVersusForSmoke(6000);
-                // 塞点待落垃圾：玩家 5 行（黄色预警）、AI 11 行（触发 Windup）
-                window.QueueGarbageForSmoke(5, 11);
                 window.ForcePlayerClearForSmoke(4);
                 window.AdvanceVersusForSmoke(60);
                 window.ShowVersusActionForSmoke("B2B TETRIS");

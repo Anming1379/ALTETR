@@ -80,7 +80,7 @@ public sealed class GameConfig
     public bool Clutch { get; init; } = true;
 
     /// <summary>对战：收到垃圾到落下之间的延迟（毫秒）。</summary>
-    public int GarbageDelayMs { get; init; } = GarbageQueue.DefaultDelayMs;
+    public int GarbageDelayPieces { get; init; } = GarbageQueue.DefaultDelayPieces;
 }
 
 /// <summary>一次锁定后的结算结果，界面用它来显示 "T-SPIN DOUBLE" 之类的文字。</summary>

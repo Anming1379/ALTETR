@@ -45,6 +45,7 @@ public partial class MainWindow : Window
     private long _vsHintHideAtMs;
     private long _vsActionHideAtMs;
     private long _vsAttackHideAtMs;
+    private int _garbageEventCount;
 
     /// <summary>对手（AI）那边的音效音量：听得见但不抢戏。</summary>
     private const float AiSoundVolume = 0.5f;
@@ -216,7 +217,7 @@ public partial class MainWindow : Window
 
     /// <summary>自检用：让 AI 那边的场地边框亮一下红（垃圾落地的效果）。</summary>
     internal void FlashGarbageForSmoke() =>
-        VsAiBoard.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 4000);
+        VsAiBoard.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 4000, blink: true);
 
     /// <summary>自检用：冻住时钟，方便截图。</summary>
     internal void FreezeForSmoke() => _running = false;
@@ -226,7 +227,8 @@ public partial class MainWindow : Window
         var names = new[] { "move", "rotate", "spin", "soft", "hdrop", "hold", "lose",
             "clear_line", "clear_tetris", "clear_btb", "win", "countdown", "go", "garbage" };
         var parts = names.Select(n => $"{n}={SoundPool.PlayCount(n)}");
-        return "snd=" + string.Join(",", parts);
+        return "snd=" + string.Join(",", parts) +
+               $" garbageEvents={_garbageEventCount} pulses={VsPlayerBoard.PulseAge}/{VsAiBoard.PulseAge}";
     }
 
     internal string EscapeProbe()
@@ -333,6 +335,7 @@ public partial class MainWindow : Window
     internal string VersusProbe() => _match is null
         ? "versus=none"
         : $"versus=round{_match.RoundNo} wins={_match.PlayerWins}:{_match.AiWins} " +
+              $"pending={_match.Player.PendingGarbage}/{_match.Ai.PendingGarbage} " +
           $"ai={_botLevel}/{_match.Ai.PiecesPlaced}块/{_match.Ai.Lines}行 " +
           $"player={_match.Player.PiecesPlaced}块/{_match.Player.Lines}行 " +
           $"board={VsPlayerBoard.ActualWidth:0}x{VsPlayerBoard.ActualHeight:0} " +
@@ -843,7 +846,8 @@ public partial class MainWindow : Window
             case GameEventKind.Garbage:
                 // 垃圾压下来：警告条重画 + 场地边缘闪一下红 + 复用原版的硬降声。
                 (isPlayer ? VsPlayerGarbage : VsAiGarbage).InvalidateVisual();
-                board.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 320);
+                _garbageEventCount++;
+                board.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 420, blink: true);
                 SoundPool.Play("hdrop", volume * 0.5f);
                 break;
 
