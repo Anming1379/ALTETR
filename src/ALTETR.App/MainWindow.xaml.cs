@@ -590,6 +590,7 @@ public partial class MainWindow : Window
         VsBigHint.Opacity = 0;
         VsAttackText.Opacity = 0;
         VsCenterPanel.Opacity = 1;
+        ShowScrim(false);
 
         Meteors.SetLevel(MeteorGameLevel);
 
@@ -726,6 +727,7 @@ public partial class MainWindow : Window
             case MatchEventKind.RoundStart:
                 VsResultPanel.Visibility = Visibility.Collapsed;
                 VsRoundPanel.Visibility = Visibility.Collapsed;
+                ShowScrim(false);
                 VsRoundText.Text = $"ROUND {matchEvent.RoundNo}";
                 VsCenterPanel.Opacity = 1;
                 ShowVsHint("ROUND " + matchEvent.RoundNo, now, 900);
@@ -740,6 +742,22 @@ public partial class MainWindow : Window
                 ShowVersusResult(matchEvent.Winner);
                 break;
         }
+    }
+
+    /// <summary>
+    /// 结算幕布：90% 黑先淡进来把画面压下去，文字再浮上来，沉浸感强一点。
+    /// </summary>
+    private void ShowScrim(bool show)
+    {
+        if (show)
+        {
+            VsScrim.Visibility = Visibility.Visible;
+            Anim.FadeIn(VsScrim, 220);
+            return;
+        }
+
+        if (VsScrim.Visibility != Visibility.Visible) return;
+        Anim.FadeOut(VsScrim, 150, () => VsScrim.Visibility = Visibility.Collapsed);
     }
 
     /// <summary>每回合打完的中场结算：停 1.8 秒，告诉玩家这局谁赢、比分多少。</summary>
@@ -763,7 +781,10 @@ public partial class MainWindow : Window
         VsCenterPanel.Opacity = 0;
         VsBigHint.Opacity = 0;
 
-        Anim.RiseIn(VsRoundPanelWinner, 10, 260);
+        ShowScrim(true);
+        Anim.RiseIn(VsRoundPanelTitle, 8, 240, 120);
+        Anim.RiseIn(VsRoundPanelWinner, 12, 300, 200);
+        Anim.RiseIn(VsRoundPanelScore, 10, 280, 290);
 
         // 整场已经打完的话，声音交给最终结算页，别响两遍。
         if (!_match.IsOver)
@@ -786,8 +807,9 @@ public partial class MainWindow : Window
 
         SoundPool.Play(winner == 1 ? "win" : "lose");
 
-        Anim.RiseIn(VsResultTitle, 12, 300);
-        Anim.RiseIn(VsResultDetail, 12, 300, 90);
+        ShowScrim(true);
+        Anim.RiseIn(VsResultTitle, 14, 340, 160);
+        Anim.RiseIn(VsResultDetail, 12, 320, 280);
         Anim.RiseIn(VsResultPanel, 10, 320);
     }
 

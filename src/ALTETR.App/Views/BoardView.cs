@@ -46,7 +46,10 @@ public sealed class BoardView : FrameworkElement
         new(AppFonts.Display, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     /// <summary>垃圾垛顶面的提亮线（Overlay0，和垃圾填充形成对比）。</summary>
-    private static readonly SolidColorBrush GarbageCapBrush = Frozen(Color.FromArgb(210, 0x7F, 0x84, 0x9C));
+    private static readonly SolidColorBrush GarbageCapBrush = Frozen(Color.FromArgb(220, 0x7F, 0x84, 0x9C));
+
+    /// <summary>垃圾每一行内侧的高光，让一层层看得出来。</summary>
+    private static readonly SolidColorBrush GarbageShadeBrush = Frozen(Color.FromArgb(70, 0xBA, 0xC2, 0xDE));
 
     private static readonly SolidColorBrush WatermarkBrush = Frozen(Color.FromArgb(18, 0xCD, 0xD6, 0xF4));
 
@@ -280,20 +283,40 @@ public sealed class BoardView : FrameworkElement
             }
         }
 
-        // 3.5) 垃圾垛的顶面提一条亮线：一眼就能看出"垃圾从这一行开始"，
-        //      不然上面压着的彩色方块和灰色垃圾会糊在一起。
+        // 3.5) 垃圾行的质感：每一行都做成一块"砖"——
+        //      行首提亮 1px、行尾压暗 1px，横着连成一条，竖着能数清有几层；
+        //      整垛垃圾的顶面再提一条更亮的线，一眼就知道垃圾从哪行开始。
         for (var row = 0; row < Board.VisibleRows; row++)
         {
             var boardRow = row + Board.VisibleTopRow;
-            for (var x = 0; x < Board.Width; x++)
+            var py = originY + row * cell;
+            var x = 0;
+
+            while (x < Board.Width)
             {
-                if (!board.IsGarbage(x, boardRow)) continue;
-                if (boardRow > 0 && board.IsGarbage(x, boardRow - 1)) continue;
+                if (!board.IsGarbage(x, boardRow))
+                {
+                    x++;
+                    continue;
+                }
+
+                var runStart = x;
+                while (x < Board.Width && board.IsGarbage(x, boardRow)) x++;
+                var runWidth = (x - runStart) * cell;
 
                 dc.DrawRectangle(
-                    GarbageCapBrush,
+                    GarbageShadeBrush,
                     null,
-                    new Rect(originX + x * cell, originY + row * cell, cell, 1));
+                    new Rect(originX + runStart * cell + 1, py + 1, Math.Max(1, runWidth - 2), 1));
+
+                if (boardRow == 0 || !board.IsGarbage(runStart, boardRow - 1) ||
+                    x - 1 >= Board.Width || !board.IsGarbage(x - 1, boardRow - 1))
+                {
+                    dc.DrawRectangle(
+                        GarbageCapBrush,
+                        null,
+                        new Rect(originX + runStart * cell, py, runWidth, 1));
+                }
             }
         }
 

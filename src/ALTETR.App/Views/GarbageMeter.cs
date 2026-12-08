@@ -1,26 +1,47 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Media;
 using Altetr.Core;
 
 namespace Altetr.App.Views;
 
 /// <summary>
-/// 对战用的垃圾警告条：把待落的垃圾按段画成一摞小方块，从下往上堆。
+/// 对战用的垃圾警告条（场地左边那一条竖轨）：待落的垃圾按"层"从下往上堆。
 ///
-/// 三个状态（和 TETR.IO 一致）：
-///   - 刚收到（倒计时还早）→ 半透明黄
-///   - 快落下（倒计时过半）→ 实心红
-///   - 排在前面的后续段次     → 半透明黄
-/// Windup（单次 8 行以上的大攻击）在顶部画一条金线。
+/// 画法照着游戏里的方块来，不做圆角/渐变：
+///   - 轨道是凹槽：底色比面板深，左边一条暗线、右边一条亮线做出凹陷感
+///   - 每一层垃圾 = 一块实心小砖，砖顶提亮 1px，砖与砖之间留 1px 缝
+///   - 段与段之间再拉开 3px，一眼能看出"这是几批垃圾、每批几行"
+///
+/// 颜色语义（和 TETR.IO 一致）：
+///   - 还不急（倒计时过半前）→ 半透明金
+///   - 马上落地（倒计时过半）→ 实心红
+///   - Windup（单次 8 行以上的大攻击）→ 整垛顶上压一条金线
+///   - 危险线（TETR.IO 的 garbagecap = 8 行）→ 横着一条半透明红刻度
 /// </summary>
 public sealed class GarbageMeter : FrameworkElement
 {
-    private static readonly SolidColorBrush TrackBrush = Frozen(Color.FromRgb(0x1E, 0x1E, 0x2E));
-    private static readonly SolidColorBrush TrackBorderBrush = Frozen(Color.FromRgb(0x31, 0x32, 0x44));
-    private static readonly SolidColorBrush DangerBrush = Frozen(Color.FromRgb(0xF3, 0x8B, 0xA8));
-    private static readonly SolidColorBrush WaitingBrush = Frozen(Color.FromArgb(0x8C, 0xF9, 0xE2, 0xAF));
+    /// <summary>危险刻度：待落垃圾到 8 行就顶到 TETR.IO 的 garbagecap。</summary>
+    private const int CapLines = 8;
+
+    /// <summary>
+    /// 轨道里最多画多少层：和场地一样 20 行，于是垃圾条和场地的行高天然对齐，
+    /// 第 8 行那条危险刻度也刚好落在场地第 8 行的高度上。
+    /// </summary>
+    private const int MaxLines = Board.VisibleRows;
+
+    // 底色 / 凹槽
+    private static readonly SolidColorBrush TrackBrush = Frozen(Color.FromRgb(0x15, 0x15, 0x1F));
+    private static readonly SolidColorBrush TrackShadeBrush = Frozen(Color.FromRgb(0x0C, 0x0C, 0x14));
+    private static readonly SolidColorBrush TrackLightBrush = Frozen(Color.FromRgb(0x2A, 0x2A, 0x3C));
+
+    // 垃圾层
+    private static readonly SolidColorBrush WaitingBrush = Frozen(Color.FromArgb(0xB8, 0xF9, 0xE2, 0xAF));
+    private static readonly SolidColorBrush WaitingTopBrush = Frozen(Color.FromArgb(0xE6, 0xFA, 0xEC, 0xC8));
     private static readonly SolidColorBrush ActiveBrush = Frozen(Color.FromRgb(0xF3, 0x8B, 0xA8));
+    private static readonly SolidColorBrush ActiveTopBrush = Frozen(Color.FromRgb(0xFF, 0xC4, 0xD3));
     private static readonly SolidColorBrush WindupBrush = Frozen(Color.FromRgb(0xF9, 0xE2, 0xAF));
+    private static readonly SolidColorBrush SurfaceBrush = Frozen(Color.FromArgb(0xFF, 0xFA, 0xEC, 0xC8));
+    private static readonly SolidColorBrush TickerBrush = Frozen(Color.FromArgb(0x9A, 0xF3, 0x8B, 0xA8));
 
     private static SolidColorBrush Frozen(Color color)
     {
@@ -37,58 +58,77 @@ public sealed class GarbageMeter : FrameworkElement
         var height = ActualHeight;
         if (width <= 0 || height <= 0) return;
 
-        // 轨道：平时也要看得见，否则玩家根本不知道这里有个警告条。
-        var trackPen = new Pen(TrackBorderBrush, 1);
-        trackPen.Freeze();
-        dc.DrawRectangle(TrackBrush, trackPen, new Rect(0.5, 0.5, width - 1, height - 1));
+        // 1) 凹槽：底色 + 左暗右亮两条 1px 边
+        dc.DrawRectangle(TrackBrush, null, new Rect(0, 0, width, height));
+        dc.DrawRectangle(TrackShadeBrush, null, new Rect(0, 0, 1, height));
+        dc.DrawRectangle(TrackLightBrush, null, new Rect(width - 1, 0, 1, height));
 
         var engine = Engine;
-        if (engine is null) return;
+        var segments = engine?.PendingGarbageSegments ?? System.Array.Empty<int>();
 
-        var segments = engine.PendingGarbageSegments;
+        // 2) 一层垃圾的格距：轨道里放得下 MaxLines 层
+        const double pad = 2;
+        var inner = height - pad * 2;
+        if (inner <= 0) return;
 
-        if (segments.Length == 0)
+        var slot = inner / MaxLines;
+        var barHeight = System.Math.Max(2, slot - 1);
+
+        var y = height - pad;
+        var drawn = 0;
+
+        if (segments.Length > 0)
         {
-            // 空的时候在底部留一个"底座"，让人一眼看出这是从下往上堆的。
-            dc.DrawRectangle(TrackBorderBrush, null, new Rect(0, height - 2, width, 2));
-            return;
-        }
+            var fraction = engine!.GarbageTimerFraction;
+            var headActive = fraction <= 0.5;
 
-        const double gap = 2;
-        var blockHeight = Math.Max(3.0, Math.Min(8.0, (height - gap * 24) / 24.0));
-        var fraction = engine.GarbageTimerFraction;
-
-        // 第一段：倒计时过半就从"半透明黄"变成"实心红"，表示马上就要落了。
-        var headBrush = fraction <= 0.5 ? ActiveBrush : WaitingBrush;
-
-        var y = height - 2;
-
-        for (var i = 0; i < segments.Length; i++)
-        {
-            var count = Math.Min(segments[i], 20);
-            for (var n = 0; n < count; n++)
+            for (var i = 0; i < segments.Length && drawn < MaxLines; i++)
             {
-                y -= blockHeight;
-                if (y < 1) break;
+                var lines = System.Math.Min(segments[i], MaxLines - drawn);
+                for (var n = 0; n < lines; n++)
+                {
+                    y -= barHeight;
+                    if (y < pad) break;
 
-                dc.DrawRectangle(i == 0 ? headBrush : WaitingBrush, null, new Rect(1, y, width - 2, blockHeight));
-                y -= gap;
-                if (y < 1) break;
+                    var isHead = i == 0;
+                    var fill = isHead && headActive ? ActiveBrush : WaitingBrush;
+                    var top = isHead && headActive ? ActiveTopBrush : WaitingTopBrush;
+
+                    dc.DrawRectangle(fill, null, new Rect(1, y, width - 2, barHeight));
+                    // 砖顶提亮 1px，和场地里的垃圾行一个质感
+                    dc.DrawRectangle(top, null, new Rect(1, y, width - 2, 1));
+
+                    y -= 1;
+                    drawn++;
+                }
+
+                // 段与段之间再拉开一点，能数出"几批"
+                if (i < segments.Length - 1) y -= 3;
+                if (y < pad) break;
             }
 
-            if (y < 1) break;
+            // 2.5) 整垛的顶面再压一条更亮的线，让"垃圾堆到哪了"一目了然
+            var surfaceY = y;
+            if (surfaceY > pad)
+                dc.DrawRectangle(SurfaceBrush, null, new Rect(1, surfaceY, width - 2, 1));
+
+            // 3) Windup：整垛顶上压一条金线
+            if (engine.GarbageIsWindup && y > pad + 2)
+            {
+                dc.DrawRectangle(WindupBrush, null, new Rect(1, y - 3, width - 2, 2));
+                dc.DrawRectangle(WindupBrush, null, new Rect(1, y - 3, 1, 3));
+                dc.DrawRectangle(WindupBrush, null, new Rect(width - 2, y - 3, 1, 3));
+            }
         }
-
-        // Windup：顶上一条金线，表示"这是个大攻击，会一段一段落"。
-        if (engine.GarbageIsWindup)
-            dc.DrawRectangle(WindupBrush, null, new Rect(1, 2, width - 2, 3));
-
-        // 危险：整条套一圈红边。
-        if (engine.GarbageIsDanger)
+        else
         {
-            var pen = new Pen(DangerBrush, 2);
-            pen.Freeze();
-            dc.DrawRectangle(null, pen, new Rect(1, 1, width - 2, height - 2));
+            // 空的时候给个"底座"，让人看得出这是从下往上堆的
+            dc.DrawRectangle(TrackLightBrush, null, new Rect(1, height - pad - 2, width - 2, 2));
         }
+
+        // 4) 危险刻度：第 8 层的位置横着一条红线（TETR.IO 的 garbagecap 位置）
+        var tickerY = height - pad - CapLines * slot;
+        if (tickerY > pad)
+            dc.DrawRectangle(TickerBrush, null, new Rect(0, System.Math.Round(tickerY), width, 1));
     }
 }
