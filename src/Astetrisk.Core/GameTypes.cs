@@ -107,8 +107,11 @@ public enum GameEventKind
     /// <summary>对战：往对手那里送出 Value 行垃圾。</summary>
     Attack,
 
-    /// <summary>对战：自己这边落下 Value 行垃圾（已经压到场地上了）。</summary>
+    /// <summary>对战：自己这边开始落下一批垃圾（批次开头报一次，界面用它亮红框/重画警告条）。</summary>
     Garbage,
+
+    /// <summary>对战：又往上压了 1 行垃圾（每一行报一次，界面用它播"垃圾上升"的音效）。</summary>
+    GarbageLine,
 }
 
 /// <summary>界面需要消费的一次性事件。用 DrainEvents 取走。</summary>

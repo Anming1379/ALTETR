@@ -237,10 +237,12 @@ public partial class MainWindow : Window
     internal string SoundProbe()
     {
         var names = new[] { "move", "rotate", "spin", "soft", "hdrop", "hold", "lose",
-            "clear_line", "clear_tetris", "clear_btb", "win", "countdown", "go", "garbage" };
+            "clear_line", "clear_tetris", "clear_btb", "win", "countdown", "go", "garbage_rise" };
         var parts = names.Select(n => $"{n}={SoundPool.PlayCount(n)}");
         return "snd=" + string.Join(",", parts) +
-               $" garbageEvents={_garbageEventCount} pulses={VsPlayerBoard.PulseAge}/{VsAiBoard.PulseAge}";
+               $" garbageEvents={_garbageEventCount} " +
+               $"garbageLines={SoundPool.PlayCount("garbage_rise")} " +
+               $"pulses={VsPlayerBoard.PulseAge}/{VsAiBoard.PulseAge}";
     }
 
     internal string EscapeProbe()
@@ -980,11 +982,17 @@ public partial class MainWindow : Window
                 break;
 
             case GameEventKind.Garbage:
-                // 垃圾压下来：警告条重画 + 场地边缘闪一下红 + 复用原版的硬降声。
+                // 一批垃圾开始往上压：警告条重画 + 场地边缘闪一下红。
+                // 音效不在这里，下面每一行单独播。
                 (isPlayer ? VsPlayerGarbage : VsAiGarbage).InvalidateVisual();
                 _garbageEventCount++;
                 board.Pulse(((SolidColorBrush)FindResource("DangerBrush")).Color, 360);
-                SoundPool.Play("hdrop", volume * 0.5f);
+                break;
+
+            case GameEventKind.GarbageLine:
+                // 每压上来一行响一下（素材本身就是一声短促的"嗒"，后面带静音尾巴）。
+                SoundPool.Play("garbage_rise", volume * 0.8f);
+                (isPlayer ? VsPlayerGarbage : VsAiGarbage).InvalidateVisual();
                 break;
 
             case GameEventKind.Attack:

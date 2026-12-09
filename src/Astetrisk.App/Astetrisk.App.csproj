@@ -11,7 +11,7 @@
     <AssemblyName>Astetrisk</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>0.4.5</Version>
+    <Version>0.4.6</Version>
     <Product>Λstetrisk</Product>
     <Company>Anmin</Company>
   </PropertyGroup>
@@ -35,6 +35,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="..\..\assets\sound\wav\button.wav" Link="Assets\Sound\button.wav">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="..\..\assets\sound\wav\garbage_lines.wav" Link="Assets\Sound\garbage_lines.wav">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
     <Content Include="..\..\assets\sound\wav\button-hover.wav" Link="Assets\Sound\button-hover.wav">

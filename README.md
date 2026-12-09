@@ -276,14 +276,18 @@ assets/               字体与音效（构建时链接到输出目录）
 - **Zen 顶出**：不做 Clutch，生成位被占或整块锁在可见区之上时立刻清场（显示 RESET）并继续。
 - **倒计时输入**：Ready 阶段按住的左右/软降会先记下来，进入 Playing 的那一帧再真正生效，
   所以看到 GO 之前按住方向键不会白按。
-- **音效**：共 15 个（13 个原版素材 `move / rotate / spin / soft / hdrop / hold / lose /
+- **音效**：共 16 个（13 个原版素材 `move / rotate / spin / soft / hdrop / hold / lose /
   clear_line / clear_tetris / clear_btb / win / countdown / go`，加上界面用的
-  `button-hover` / `button`），全部来自原始素材，没有自己合成的东西。
+  `button-hover` / `button`，以及垃圾上升的 `garbage_lines`），全部来自原始素材，
+  没有自己合成的东西。
   播放支持独立音量：对战里对手那边的声音固定 50%，垃圾压下来复用 `hdrop`。
 - **Spin 音效**：Spin 判定在**旋转那一刻**就做（对齐 TETR.IO 的 `IsTSpin`：先看还能不能往下掉，
   再数 4 个角，再判特殊踢墙），转出来是 Spin 就播 `spin`、普通旋转播 `rotate`，
   转不动则不出声。半空中转进槽里、之后才落下去的，旋转时还不算 Spin，会在固定时补一声
   （`_spinSoundPlayed` 保证一次 Spin 只响一次）。
+- **垃圾上升音效**：`garbage_lines.wav` **一行响一下**（滚入间隔 83ms，声音本体约 0.2 秒、
+  后面是静音尾巴，所以叠起来是"一行一行往上顶"的质感，不会糊）。引擎每压一行就报一次
+  `GameEventKind.GarbageLine`，整批开头另有一次 `Garbage`（亮红框 / 重画警告条）。
 - **音效细节**：`clear_tetris` 同时用于四消和特殊消行（Spin），普通消行用 `clear_line`，
   40L 通关用 `win`；开局倒数每个数字响一次 `countdown`，显示 GO 的瞬间响 `go`。
   源文件是 OGG（倒计时两个是浮点 wav），用 `_tools/convert_audio.ps1` 统一转成 PCM wav。

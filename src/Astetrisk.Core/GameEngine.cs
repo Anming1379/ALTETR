@@ -554,6 +554,9 @@ public sealed class GameEngine
             _rollRemaining--;
             _rollTimer += GarbageRollMs;
             ApplyGarbage(1, emitEvent: false);
+
+            // 每一行单独报一次：垃圾是一行一行压上来的，音效也跟着一行一下。
+            Emit(GameEventKind.GarbageLine, value: 1);
         }
     }
 

@@ -40,13 +40,16 @@ public static class SoundPool
     };
 
     /// <summary>
-    /// 界面音效：文件名不带 se_ 前缀，单独列一张表。
-    /// ui_hover = button-hover.wav（鼠标掠过按钮），ui_click = button.wav（真的按下）。
+    /// 文件名不带 se_ 前缀的额外音效，单独列一张表。
+    /// ui_hover = button-hover.wav（鼠标掠过按钮），ui_click = button.wav（真的按下），
+    /// garbage_rise = garbage_lines.wav（垃圾整批开始往上压，1.6 秒的长音，只播一次）。
     /// </summary>
-    private static readonly Dictionary<string, (string File, int Voices)> UiSounds = new()
+    private static readonly Dictionary<string, (string File, int Voices)> ExtraSounds = new()
     {
         ["ui_hover"] = ("button-hover.wav", 4),
         ["ui_click"] = ("button.wav", 4),
+        // 每压上来一行响一次（滚入间隔 83ms，声音本体约 0.2 秒），留 4 个声部够叠。
+        ["garbage_rise"] = ("garbage_lines.wav", 4),
     };
 
     private static readonly Dictionary<string, float[]> Samples = new();
@@ -91,7 +94,7 @@ public static class SoundPool
             }
         }
 
-        foreach (var (name, sound) in UiSounds)
+        foreach (var (name, sound) in ExtraSounds)
         {
             var path = Path.Combine(directory, sound.File);
             if (!File.Exists(path)) continue;

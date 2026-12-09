@@ -453,6 +453,13 @@ internal static partial class Program
         engine.Update(GameEngine.GarbageRollMs * 10);
         Assert(CountGarbageRows(engine) == 6, $"滚完之后应该 6 行都在，实际 {CountGarbageRows(engine)}");
         Assert(engine.PendingGarbage == 0, "滚完就不该还有待落");
+
+        // 事件：整批一次 Garbage（亮红框/重画警告条），每一行各一次 GarbageLine（出音效）。
+        var events = engine.DrainEvents();
+        var batches = events.Count(e => e.Kind == GameEventKind.Garbage);
+        var lines = events.Count(e => e.Kind == GameEventKind.GarbageLine);
+        Assert(batches == 1, $"整批只该报 1 次 Garbage，实际 {batches}");
+        Assert(lines == 6, $"压了 6 行就该报 6 次 GarbageLine，实际 {lines}");
     }
 
     /// <summary>
