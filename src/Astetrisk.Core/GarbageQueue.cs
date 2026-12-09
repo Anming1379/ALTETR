@@ -3,9 +3,10 @@
 /// <summary>
 /// 垃圾队列。规则参考 TETR.IO 的 TETRA LEAGUE：
 ///
-/// - 收到的攻击先"入账"，**再放几块方块之后**才真的压到场地底部
-///   （延迟是按"方块个数"算的，不是按毫秒——这样不管手快手慢，
-///   都是"我还能再摆 N 块"的节奏，和 TETR.IO 的手感一致）；
+/// - 收到的攻击先"入账"，等**时间**到了、而且**又放了几块方块**之后才真的压到底部。
+///   时间这一条是照着 TETR.IO 客户端抄的：攻击到达后有 120 帧（2000ms）的 windup，
+///   之后每多一段再等 60+30n 帧。只按"方块个数"算的话，手快的人 5 PPS 下 2 块
+///   就只有 400ms，根本来不及反打抵消——这就是"垃圾来得太快"的原因；
 /// - 这段时间里自己消行发出的攻击会先抵消待落垃圾（这就是"防守"）；
 /// - 单次收到的攻击 &gt;= 8 行时触发 Windup：拆成每段 4 行，第一段等 3 块、
 ///   之后每段等 2 块，最多拆 4 段，剩下的全塞进最后一段；
@@ -13,8 +14,14 @@
 /// </summary>
 public sealed class GarbageQueue
 {
-    /// <summary>普通攻击从收到到落下，要再放几块方块。</summary>
+    /// <summary>普通攻击从收到到落下，要再放几块方块（和时间门槛同时满足才落）。</summary>
     public const int DefaultDelayPieces = 2;
+
+    /// <summary>普通攻击从收到到落下要等多久：TETR.IO 的 windup 是 120 帧 ≈ 2000ms。</summary>
+    public const int DefaultDelayMs = 2000;
+
+    /// <summary>Windup 多拆一段就再多等多久（TETR.IO 是 60+30n 帧，取 1000ms 一档）。</summary>
+    public const int WindupExtraDelayMs = 1000;
 
     /// <summary>触发 Windup 的单次攻击行数门槛。</summary>
     public const int WindupThreshold = 8;
@@ -37,12 +44,14 @@ public sealed class GarbageQueue
     /// <summary>待落垃圾达到这个数量就算危险。</summary>
     public const int DangerThreshold = 8;
 
-    /// <summary>一段待落垃圾：行数 + 轮到自己落下前还要放几块。</summary>
+    /// <summary>一段待落垃圾：行数 + 还要放几块 + 还要等多少毫秒。</summary>
     private sealed class Segment
     {
         public int Lines;
         public int Pieces;
         public int PiecesTotal;
+        public int WaitMs;
+        public int WaitTotalMs;
     }
 
     private readonly int _delayPieces;
@@ -70,10 +79,25 @@ public sealed class GarbageQueue
     /// <summary>队首那一段还要再放几块才会落下。</summary>
     public int PiecesRemaining => _segments.Count == 0 ? 0 : Math.Max(0, _segments[0].Pieces);
 
-    /// <summary>待落垃圾的进度：1 = 刚收到，0 = 再放一块就落下。</summary>
-    public double TimerFraction => _segments.Count == 0
-        ? 0
-        : Math.Clamp(_segments[0].Pieces / (double)Math.Max(1, _segments[0].PiecesTotal), 0, 1);
+    /// <summary>队首那一段还要再等多少毫秒才会落下。</summary>
+    public int WaitRemaining => _segments.Count == 0 ? 0 : Math.Max(0, _segments[0].WaitMs);
+
+    /// <summary>
+    /// 待落垃圾的进度：1 = 刚收到，0 = 就要落下。
+    /// 时间和方块数两个门槛都要满足，所以取**更慢的那个**，进度条才不会提前见底。
+    /// </summary>
+    public double TimerFraction
+    {
+        get
+        {
+            if (_segments.Count == 0) return 0;
+
+            var head = _segments[0];
+            var time = head.WaitMs / (double)Math.Max(1, head.WaitTotalMs);
+            var pieces = head.Pieces / (double)Math.Max(1, head.PiecesTotal);
+            return Math.Clamp(Math.Max(time, pieces), 0, 1);
+        }
+    }
 
     /// <summary>待落垃圾的分段（界面画警告条用），从先到后。</summary>
     public int[] Segments
@@ -100,6 +124,8 @@ public sealed class GarbageQueue
                 Lines = lines,
                 Pieces = _delayPieces,
                 PiecesTotal = _delayPieces,
+                WaitMs = DefaultDelayMs,
+                WaitTotalMs = DefaultDelayMs,
             });
             return;
         }
@@ -111,11 +137,14 @@ public sealed class GarbageQueue
             // 和 TETR.IO 一样：一批最多拆 4 段、每段 4 行，超过 16 行的部分丢掉。
             var take = Math.Min(WindupChunkLines, remaining);
             var pieces = i == 0 ? WindupFirstDelayPieces : WindupDelayPieces;
+            var wait = DefaultDelayMs + i * WindupExtraDelayMs;
             _segments.Add(new Segment
             {
                 Lines = take,
                 Pieces = pieces,
                 PiecesTotal = pieces,
+                WaitMs = wait,
+                WaitTotalMs = wait,
             });
             remaining -= take;
             if (isLast) remaining = 0;
@@ -147,7 +176,20 @@ public sealed class GarbageQueue
     }
 
     /// <summary>
-    /// 玩家放下了一块方块，推进一次延迟计数。
+    /// 推进延迟计时。返回这次该压下来的行数（只会是队首那一段，0 表示还没到时候）。
+    /// 时间和方块数两个门槛都满足了才会落。
+    /// </summary>
+    public int Update(int dtMs)
+    {
+        if (dtMs <= 0 || _segments.Count == 0) return 0;
+
+        var head = _segments[0];
+        head.WaitMs = Math.Max(0, head.WaitMs - dtMs);
+        return TryDrop();
+    }
+
+    /// <summary>
+    /// 玩家放下了一块方块，推进一次方块计数。
     /// 返回这次该压下来的行数（只会是队首那一段，0 表示还没到时候）。
     /// </summary>
     public int OnPiecePlaced()
@@ -155,8 +197,17 @@ public sealed class GarbageQueue
         if (_segments.Count == 0) return 0;
 
         var head = _segments[0];
-        head.Pieces--;
-        if (head.Pieces > 0) return 0;
+        head.Pieces = Math.Max(0, head.Pieces - 1);
+        return TryDrop();
+    }
+
+    /// <summary>两个门槛（时间 + 方块数）都过了才放行队首那一段。</summary>
+    private int TryDrop()
+    {
+        if (_segments.Count == 0) return 0;
+
+        var head = _segments[0];
+        if (head.WaitMs > 0 || head.Pieces > 0) return 0;
 
         var dropped = head.Lines;
         _segments.RemoveAt(0);

@@ -18,11 +18,18 @@ internal static partial class Program
         Assert(queue.PiecesRemaining == GarbageQueue.DefaultDelayPieces,
             $"刚收到时应该还要再放 {GarbageQueue.DefaultDelayPieces} 块");
 
-        // 延迟是按"块"算的：放第 1 块还不落。
+        // 两个门槛：时间（TETR.IO 的 windup 2000ms）和方块数（2 块），都满足才落。
+        Assert(queue.WaitRemaining == GarbageQueue.DefaultDelayMs,
+            $"刚收到时应还剩 {GarbageQueue.DefaultDelayMs}ms");
+
+        // 只放块、时间没到：还是不落。
         Assert(queue.OnPiecePlaced() == 0, "放到第 1 块还不该落下");
+        Assert(queue.OnPiecePlaced() == 0, "时间没到，放到第 2 块也不该落下");
         Assert(queue.Pending == 3, "还没到时候，待落仍是 3 行");
 
-        Assert(queue.OnPiecePlaced() == 3, "放到第 2 块才落下 3 行");
+        // 只走时间、方块数没到：也不落。
+        Assert(queue.Update(GarbageQueue.DefaultDelayMs / 2) == 0, "时间只过一半，不该落下");
+        Assert(queue.Update(GarbageQueue.DefaultDelayMs) == 3, "时间到了才落下 3 行");
         Assert(queue.Pending == 0, "落下之后队列应清空");
         Assert(!queue.IsDanger, "空队列不该是危险状态");
 
@@ -56,15 +63,21 @@ internal static partial class Program
         Assert(queue.PiecesRemaining == GarbageQueue.WindupFirstDelayPieces,
             $"第一段应该等 {GarbageQueue.WindupFirstDelayPieces} 块");
 
+        // 每一段都要同时满足：再等 N 块 + 时间到。
         Assert(queue.OnPiecePlaced() == 0, "第 1 块还不落");
         Assert(queue.OnPiecePlaced() == 0, "第 2 块还不落");
-        Assert(queue.OnPiecePlaced() == 4, "第 3 块落下第一段 4 行");
+        Assert(queue.OnPiecePlaced() == 0, "时间没到，第 3 块也不落");
+        Assert(queue.Update(GarbageQueue.DefaultDelayMs) == 4, "时间到了才落下第一段 4 行");
 
         Assert(queue.OnPiecePlaced() == 0, "第二段要再等 2 块");
-        Assert(queue.OnPiecePlaced() == 4, "再放 2 块落下第二段 4 行");
+        Assert(queue.OnPiecePlaced() == 0, "第二段还要等时间");
+        Assert(queue.Update(GarbageQueue.DefaultDelayMs + GarbageQueue.WindupExtraDelayMs) == 4,
+            "再放 2 块且时间到了才落下第二段 4 行");
 
         Assert(queue.OnPiecePlaced() == 0, "最后一段也要等 2 块");
-        Assert(queue.OnPiecePlaced() == 1, "最后落下剩余 1 行");
+        Assert(queue.OnPiecePlaced() == 0, "最后一段还要等时间");
+        Assert(queue.Update(GarbageQueue.DefaultDelayMs + 2 * GarbageQueue.WindupExtraDelayMs) == 1,
+            "最后落下剩余 1 行");
         Assert(queue.Pending == 0, "全部落完后队列应清空");
     }
 
@@ -427,6 +440,9 @@ internal static partial class Program
         LockBottomPiece(engine);
         LockBottomPiece(engine);
 
+        Assert(CountGarbageRows(engine) == 0, "方块数到了但时间没到，还没落");
+        engine.DebugAdvanceGarbageTimer(GarbageQueue.DefaultDelayMs);
+
         Assert(CountGarbageRows(engine) == 0, "触发的那一刻还没落，要等一个间隔");
         Assert(engine.PendingGarbage == 6, $"正在滚入的 6 行也要算进待落里，实际 {engine.PendingGarbage}");
 
@@ -439,6 +455,39 @@ internal static partial class Program
         Assert(engine.PendingGarbage == 0, "滚完就不该还有待落");
     }
 
+    /// <summary>
+    /// 手再快也不能让垃圾立刻压下来：延迟主要是**按时间**算的（TETR.IO 的 windup 2000ms），
+    /// 方块数只是附加门槛。回归用例：以前只按方块数算，5 PPS 下两块就是 400ms，
+    /// 根本来不及反打抵消。
+    /// </summary>
+    private static void TestGarbageWaitsForTimeEvenIfPiecesAreFast()
+    {
+        var engine = new GameEngine(VersusConfig(), 66);
+        engine.Update(1);
+
+        engine.ReceiveGarbage(5);
+
+        // 连放 6 块（远超 2 块的门槛），但几乎不花时间。
+        for (var i = 0; i < 6; i++)
+        {
+            LockBottomPiece(engine);
+            engine.Update(1);
+        }
+
+        Assert(CountGarbageRows(engine) == 0, "方块数早就够了，但时间没到就不该压下来");
+        Assert(engine.PendingGarbage == 5, $"5 行应该还挂在待落里，实际 {engine.PendingGarbage}");
+
+        // 时间走到一半还是不该落。
+        engine.DebugAdvanceGarbageTimer(GarbageQueue.DefaultDelayMs / 2);
+        Assert(CountGarbageRows(engine) == 0, "时间只过一半，仍然不该压下来");
+
+        // 走完剩下的一半就开始滚，而且照样逐行进。
+        engine.DebugAdvanceGarbageTimer(GarbageQueue.DefaultDelayMs / 2);
+        Assert(CountGarbageRows(engine) == 0, "到点那一刻也是先等一个滚入间隔");
+        engine.Update(GameEngine.GarbageRollMs * 20);
+        Assert(CountGarbageRows(engine) == 5, $"滚完应该压上 5 行，实际 {CountGarbageRows(engine)}");
+    }
+
     private static void TestGarbageRollCanBeCancelled()
     {
         // 垃圾已经开始一行一行滚进来、还没压到场地上的部分，同样要能被抵消。
@@ -448,6 +497,7 @@ internal static partial class Program
         engine.ReceiveGarbage(6);
         LockBottomPiece(engine);
         LockBottomPiece(engine);
+        engine.DebugAdvanceGarbageTimer(GarbageQueue.DefaultDelayMs);
 
         engine.Update(GameEngine.GarbageRollMs + 1);
         Assert(CountGarbageRows(engine) == 1, "先滚进 1 行");
@@ -472,6 +522,7 @@ internal static partial class Program
         engine.ReceiveGarbage(6);
         LockBottomPiece(engine);
         LockBottomPiece(engine);
+        engine.DebugAdvanceGarbageTimer(GarbageQueue.DefaultDelayMs);
         engine.Update(GameEngine.GarbageRollMs + 1);   // 已经压了 1 行，剩 5 行在滚
         Assert(engine.PendingGarbage == 5, $"应剩 5 行，实际 {engine.PendingGarbage}");
 

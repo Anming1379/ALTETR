@@ -11,7 +11,7 @@
     <AssemblyName>Astetrisk</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>0.4.4</Version>
+    <Version>0.4.5</Version>
     <Product>Λstetrisk</Product>
     <Company>Anmin</Company>
   </PropertyGroup>

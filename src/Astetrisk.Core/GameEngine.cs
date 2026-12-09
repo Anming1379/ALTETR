@@ -529,6 +529,14 @@ public sealed class GameEngine
         // 垃圾放在最后压：同一毫秒里"正好要落地"和"正好消行"撞上时，
         // 先让这一手的消行去抵消，别让垃圾抢在前头落地。
         if (_state != PlayState.Playing) return;
+
+        // 到点（时间 + 方块数都满足）就开滚；滚入过程本身也是逐行来的。
+        if (_config.Mode == GameMode.Versus)
+        {
+            var arrived = _garbage.Update(deltaMs);
+            if (arrived > 0) StartGarbageRoll(arrived);
+        }
+
         UpdateGarbageRoll(deltaMs);
     }
 
@@ -992,8 +1000,8 @@ public sealed class GameEngine
         _lockResets = 0;
         SpawnNext();
 
-        // 垃圾延迟是按"放下的方块数"算的：这一块放完，才轮到它倒计时。
-        // 放在 SpawnNext 之后压，新生成的那块才会跟着一起被顶上去。
+        // 垃圾延迟要**时间 + 方块数**两个门槛都满足（时间那条照着 TETR.IO 的 windup），
+        // 这一块放完才轮到它计数；放在 SpawnNext 之后压，新生成的那块才会跟着一起被顶上去。
         if (_config.Mode == GameMode.Versus && _state == PlayState.Playing)
         {
             var incoming = _garbage.OnPiecePlaced();
@@ -1320,6 +1328,14 @@ public sealed class GameEngine
     internal bool DebugStepDown() => StepDown(scored: false);
 
     internal bool DebugRotate(Rotation target) => RotateTo(target);
+
+    /// <summary>自检：只推进垃圾延迟计时（不跑重力等其它系统），返回这次落下的行数。</summary>
+    internal int DebugAdvanceGarbageTimer(int ms)
+    {
+        var arrived = _garbage.Update(ms);
+        if (arrived > 0) StartGarbageRoll(arrived);
+        return arrived;
+    }
 
     internal void DebugHardDrop() => HardDrop();
 
