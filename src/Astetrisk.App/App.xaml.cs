@@ -35,6 +35,8 @@ public partial class App : Application
         else if (e.Args.Contains("--smoke-spin-sound")) RunSmoke(window, "spin-sound");
         else if (e.Args.Contains("--smoke-spin-sound-plain")) RunSmoke(window, "spin-sound-plain");
         else if (e.Args.Contains("--smoke-ui-sound")) RunSmoke(window, "ui-sound");
+        else if (e.Args.Contains("--smoke-overflow")) RunSmoke(window, "overflow");
+        else if (e.Args.Contains("--smoke-overflow-versus")) RunSmoke(window, "overflow-versus");
         else if (e.Args.Contains("--smoke-zen-edit")) RunSmoke(window, "zen-edit");
         else if (e.Args.Contains("--smoke-lock")) RunSmoke(window, "lock");
         else if (e.Args.Contains("--smoke-lock-flash")) RunSmoke(window, "lock-flash");
@@ -94,6 +96,24 @@ public partial class App : Application
                 await Task.Delay(2300);         // 等倒计时结束、场景稳定
                 window.Dispatcher.Invoke(() => window.SmokeEffects());
                 await Task.Delay(70);
+                break;
+
+            case "overflow":
+                // 堆到顶上，看超出可见区的部分有没有画出来。
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2300);
+                window.PileAboveTopForSmoke();
+                await Task.Delay(250);
+                break;
+
+            case "overflow-versus":
+                // 对战里也要能看到超出顶部的部分（场地外面是 Viewbox，验证不会被裁掉）。
+                await Task.Delay(600);
+                window.StartVersusForSmoke(Astetrisk.Core.Ai.BotLevel.Normal);
+                await Task.Delay(900);
+                window.AdvanceVersusForSmoke(300);
+                window.PileAboveTopForSmoke();
+                await Task.Delay(300);
                 break;
 
             case "zen-edit":

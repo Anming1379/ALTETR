@@ -2290,6 +2290,29 @@ public partial class MainWindow : Window
         Board.InvalidateVisual();
     }
 
+    /// <summary>
+    /// 自检：把场地堆到超出可见区（缓冲区里也有东西），验证"超出顶部的部分也要显示"。
+    /// </summary>
+    internal void PileAboveTopForSmoke()
+    {
+        if (_engine is null) return;
+
+        var board = _engine.Board;
+
+        // 可见区最上面那一行铺满一部分，再往上两行各铺几格（这几行在缓冲区里）
+        for (var x = 0; x < 6; x++) board[x, Astetrisk.Core.Board.VisibleTopRow] = PieceKind.J;
+        for (var x = 2; x < 8; x++) board[x, Astetrisk.Core.Board.VisibleTopRow - 1] = PieceKind.L;
+        for (var x = 4; x < 7; x++) board[x, Astetrisk.Core.Board.VisibleTopRow - 2] = PieceKind.Z;
+
+        // 再把当前方块摆到"一半在顶上"的位置
+        _engine.DebugPlace(PieceKind.T, Rotation.Zero, 3, Astetrisk.Core.Board.VisibleTopRow - 1);
+
+        Board.InvalidateVisual();
+        VsPlayerBoard.InvalidateVisual();
+        VsAiBoard.InvalidateVisual();
+        UpdateHud();
+    }
+
     /// <summary>自检：用手绘接口铺几行带洞的单格垃圾（看渲染和整行消除）。</summary>
     internal void PaintZenGarbageForSmoke()
     {

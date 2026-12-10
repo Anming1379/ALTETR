@@ -73,9 +73,16 @@ public sealed class BoardView : FrameworkElement
     private bool _erasing;
     private (int X, int Y)? _lastPainted;
 
+    /// <summary>
+    /// 场地顶边以上最多还能画几行"溢出"的方块（堆叠/方块超出可见区时）。
+    /// 这些行画在场地矩形之外（控件上方），所以不能把控件裁到自己的边界。
+    /// </summary>
+    public const int MaxOverflowRows = 3;
+
     public BoardView()
     {
-        ClipToBounds = true;
+        // 溢出的行要画到场地矩形上面去，裁到控件边界就看不见了。
+        ClipToBounds = false;
         Cursor = Cursors.Arrow;
     }
 
@@ -363,6 +370,19 @@ public sealed class BoardView : FrameworkElement
 
         var board = engine.Board;
 
+        var activeKind = engine.CurrentPiece?.Kind;
+        var activeCells = activeKind is null ? Array.Empty<(int X, int Y)>() : engine.CurrentCells;
+        var activeSet = new HashSet<(int X, int Y)>(activeCells);
+
+        // 落地锁定计时：方块贴地后随着剩余时间一点点变暗，玩家一眼就能看出"要锁了"。
+        // 移动/旋转会刷新锁定时间，进度掉回 0，暗色也就跟着退回去。
+        // 最暗只压到 38%，再暗就分不清是什么方块了。
+        var lockDim = 0.38 * engine.LockProgress;
+
+        // 0) 超出顶边的部分：往上画到场地上方（最多 MaxOverflowRows 行）。
+        //    生成缓冲区里其实一直有格子，但以前 screenRow < 0 直接跳过，看起来像方块凭空消失。
+        DrawOverflow(dc, board, originX, originY, cell, activeKind, activeCells, activeSet, lockDim);
+
         // 背景水位数字（40 Lines 显示剩余行数），和 TETR.IO 一样垫在场地后面。
         if (engine.Config.Mode == GameMode.FortyLines)
         {
@@ -398,14 +418,6 @@ public sealed class BoardView : FrameworkElement
             }
         }
 
-        var activeKind = engine.CurrentPiece?.Kind;
-        var activeCells = activeKind is null ? Array.Empty<(int X, int Y)>() : engine.CurrentCells;
-        var activeSet = new HashSet<(int X, int Y)>(activeCells);
-
-        // 落地锁定计时：方块贴地后随着剩余时间一点点变暗，玩家一眼就能看出"要锁了"。
-        // 移动/旋转会刷新锁定时间，进度掉回 0，暗色也就跟着退回去。
-        // 最暗只压到 38%，再暗就分不清是什么方块了。
-        var lockDim = 0.38 * engine.LockProgress;
 
         // 2) 当前方块：填充
         if (activeKind is not null)
@@ -440,36 +452,7 @@ public sealed class BoardView : FrameworkElement
         //      整垛垃圾的顶面再提一条更亮的线，一眼就知道垃圾从哪行开始。
         for (var row = 0; row < Board.VisibleRows; row++)
         {
-            var boardRow = row + Board.VisibleTopRow;
-            var py = originY + row * cell;
-            var x = 0;
-
-            while (x < Board.Width)
-            {
-                if (!board.IsGarbageBlock(x, boardRow))
-                {
-                    x++;
-                    continue;
-                }
-
-                var runStart = x;
-                while (x < Board.Width && board.IsGarbageBlock(x, boardRow)) x++;
-                var runWidth = (x - runStart) * cell;
-
-                dc.DrawRectangle(
-                    GarbageShadeBrush,
-                    null,
-                    new Rect(originX + runStart * cell + 1, py + 1, Math.Max(1, runWidth - 2), 1));
-
-                if (boardRow == 0 || !board.IsGarbageBlock(runStart, boardRow - 1) ||
-                    x - 1 >= Board.Width || !board.IsGarbageBlock(x - 1, boardRow - 1))
-                {
-                    dc.DrawRectangle(
-                        GarbageCapBrush,
-                        null,
-                        new Rect(originX + runStart * cell, py, runWidth, 1));
-                }
-            }
+            DrawGarbageShading(dc, board, row + Board.VisibleTopRow, originX, originY + row * cell, cell);
         }
 
         // 4) 幽灵块：只有描边
@@ -598,6 +581,154 @@ public sealed class BoardView : FrameworkElement
                         originY + thickness / 2,
                         boardWidth - thickness,
                         boardHeight - thickness));
+            }
+        }
+    }
+
+    /// <summary>
+    /// 画场地顶边以上露出来的部分（最多 <see cref="MaxOverflowRows"/> 行）。
+    /// 坐标是往上算的：第 i 行的顶边在 originY - i * cell。
+    /// </summary>
+    private void DrawOverflow(
+        DrawingContext dc,
+        Board board,
+        double originX,
+        double originY,
+        double cell,
+        PieceKind? activeKind,
+        (int X, int Y)[] activeCells,
+        HashSet<(int X, int Y)> activeSet,
+        double lockDim)
+    {
+        var rows = OverflowRowCount(board, activeCells);
+        if (rows == 0) return;
+
+        // 填充
+        for (var i = rows; i >= 1; i--)
+        {
+            var boardRow = Board.VisibleTopRow - i;
+            var py = originY - i * cell;
+
+            for (var x = 0; x < Board.Width; x++)
+            {
+                if (board[x, boardRow] is not { } kind) continue;
+
+                var garbage = board.IsGarbageBlock(x, boardRow);
+                BlockVisuals.DrawFill(
+                    dc, kind, originX + x * cell, py, cell,
+                    BoardEdges(board, x, boardRow, kind, garbage), garbage);
+            }
+
+            if (activeKind is null) continue;
+
+            foreach (var (x, row) in activeCells)
+            {
+                if (row != boardRow) continue;
+
+                BlockVisuals.DrawFill(
+                    dc, activeKind.Value, originX + x * cell, py, cell,
+                    BlockVisuals.Of(activeSet, x, row), dim: lockDim);
+            }
+        }
+
+        // 描边（必须等上面那轮填充全部铺完）
+        for (var i = rows; i >= 1; i--)
+        {
+            var boardRow = Board.VisibleTopRow - i;
+            var py = originY - i * cell;
+
+            for (var x = 0; x < Board.Width; x++)
+            {
+                if (board[x, boardRow] is not { } kind) continue;
+
+                var garbage = board.IsGarbageBlock(x, boardRow);
+                BlockVisuals.DrawOutline(
+                    dc, kind, originX + x * cell, py, cell, false,
+                    BoardEdges(board, x, boardRow, kind, garbage), garbage);
+            }
+
+            DrawGarbageShading(dc, board, boardRow, originX, py, cell);
+
+            if (activeKind is null) continue;
+
+            foreach (var (x, row) in activeCells)
+            {
+                if (row != boardRow) continue;
+
+                BlockVisuals.DrawOutline(
+                    dc, activeKind.Value, originX + x * cell, py, cell, false,
+                    BlockVisuals.Of(activeSet, x, row), dim: lockDim);
+            }
+        }
+    }
+
+    /// <summary>顶边以上有多少行是有东西的（只数最上面那一行，中间空的行不画）。</summary>
+    private static int OverflowRowCount(Board board, (int X, int Y)[] activeCells)
+    {
+        var rows = 0;
+
+        for (var i = 1; i <= MaxOverflowRows; i++)
+        {
+            var boardRow = Board.VisibleTopRow - i;
+            if (boardRow < 0) break;
+
+            var hasBlock = false;
+
+            for (var x = 0; x < Board.Width; x++)
+            {
+                if (board[x, boardRow] is null) continue;
+                hasBlock = true;
+                break;
+            }
+
+            if (!hasBlock)
+            {
+                foreach (var (_, row) in activeCells)
+                {
+                    if (row != boardRow) continue;
+                    hasBlock = true;
+                    break;
+                }
+            }
+
+            if (hasBlock) rows = i;
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// 垃圾行的质感：每一行做成一块"砖"——行首提亮 1px、行尾压暗 1px，横着连成一条，
+    /// 竖着能数清有几层；整垛垃圾的顶面再提一条更亮的线，一眼就知道垃圾从哪行开始。
+    /// </summary>
+    private static void DrawGarbageShading(
+        DrawingContext dc, Board board, int boardRow, double originX, double py, double cell)
+    {
+        var x = 0;
+
+        while (x < Board.Width)
+        {
+            if (!board.IsGarbageBlock(x, boardRow))
+            {
+                x++;
+                continue;
+            }
+
+            var runStart = x;
+            while (x < Board.Width && board.IsGarbageBlock(x, boardRow)) x++;
+            var runWidth = (x - runStart) * cell;
+
+            dc.DrawRectangle(
+                GarbageShadeBrush,
+                null,
+                new Rect(originX + runStart * cell + 1, py + 1, Math.Max(1, runWidth - 2), 1));
+
+            if (boardRow == 0 || !board.IsGarbageBlock(runStart, boardRow - 1) || !board.IsGarbageBlock(x - 1, boardRow - 1))
+            {
+                dc.DrawRectangle(
+                    GarbageCapBrush,
+                    null,
+                    new Rect(originX + runStart * cell, py, runWidth, 1));
             }
         }
     }
