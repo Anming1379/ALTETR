@@ -130,6 +130,7 @@ public partial class MainWindow : Window
         };
 
         InstallUiSounds();
+        InstallZenEditing();
         ApplyDisplaySettings();
         ApplyKeyBindings();
         UpdateBestText();
@@ -468,6 +469,8 @@ public partial class MainWindow : Window
                 : ZenGravity.MsAt(_settings.ZenGravityPreset),
             LockDelayMs = _settings.LockDelayMs,
             MaxLockResets = _settings.MaxLockResets,
+            // 自动固定只对 Zen 开放（40L / 对战必须按标准规则锁定）。
+            AutoLock = mode != GameMode.Zen || _settings.AutoLock,
             DasMs = _settings.DasMs,
             ArrMs = _settings.ArrMs,
             Sdf = _settings.Sdf,
@@ -503,6 +506,8 @@ public partial class MainWindow : Window
         SoloResultLayer.Visibility = Visibility.Collapsed;
         ZenPanel.Visibility = Visibility.Collapsed;
         ZenTab.Visibility = mode == GameMode.Zen ? Visibility.Visible : Visibility.Collapsed;
+        Board.ZenEditing = mode == GameMode.Zen;
+        Board.Cursor = mode == GameMode.Zen ? Cursors.Cross : Cursors.Arrow;
         Fx.Reset();
 
         ResultDim.BeginAnimation(UIElement.OpacityProperty, null);
@@ -1172,6 +1177,8 @@ public partial class MainWindow : Window
     {
         _running = false;
         _engine = null;
+        Board.ZenEditing = false;
+        Board.Cursor = Cursors.Arrow;
         _match = null;
         _bot = null;
         Board.Engine = null;
@@ -1246,6 +1253,9 @@ public partial class MainWindow : Window
         ZenSlider("SOFT DROP", "软降速度", 0, 60, 5,
             () => _settings.Sdf, v => { _settings.Sdf = v; ApplyZenLive(); },
             v => v == 0 ? "INFINITE" : $"{v}x");
+
+        AddToggle(ZenRows, "AUTO LOCK", "自动固定", () => _settings.AutoLock,
+            v => { _settings.AutoLock = v; ApplyZenLive(); });
 
         AddToggle(ZenRows, "GHOST", "幻影块", () => _settings.ShowGhost,
             v => { _settings.ShowGhost = v; ApplyZenLive(); });
@@ -1370,7 +1380,8 @@ public partial class MainWindow : Window
             arrMs: _settings.ArrMs,
             lockDelayMs: _settings.LockDelayMs,
             sdf: _settings.Sdf,
-            maxLockResets: _settings.MaxLockResets);
+            maxLockResets: _settings.MaxLockResets,
+            autoLock: _settings.AutoLock);
         Board.InvalidateVisual();
     }
 
@@ -2224,6 +2235,41 @@ public partial class MainWindow : Window
     public int SoundPlayCount(string name) => SoundPool.PlayCount(name);
 
     /// <summary>
+    /// Zen 手绘：左键拖动画单格垃圾、右键拖动擦方块。
+    /// 整笔记一个撤销点（Ctrl+Z 一次撤掉一笔），收笔时把满行整行消掉。
+    /// </summary>
+    private void InstallZenEditing()
+    {
+        Board.ZenEditBegin += () => _engine?.ZenBeginEdit();
+
+        Board.ZenEdit += (x, row, erase) =>
+        {
+            if (_engine is null) return;
+
+            var changed = erase ? _engine.ZenErase(x, row) : _engine.ZenPaint(x, row);
+            if (!changed) return;
+
+            Board.InvalidateVisual();
+        };
+
+        Board.ZenEditEnd += () =>
+        {
+            if (_engine is null) return;
+
+            var cleared = _engine.ZenFinishEdit();
+            if (cleared > 0)
+            {
+                Board.FlashRows(_engine.LastZenClearedRows, cleared >= 4 ? 240 : 190);
+                SoundPool.Play(cleared >= 4 ? "clear_tetris" : "clear_line");
+                Meteors.Pulse(cleared >= 4 ? 1.0 : 0.42);
+            }
+
+            Board.InvalidateVisual();
+            UpdateHud();
+        };
+    }
+
+    /// <summary>
     /// 自检：把场地搭成 T-Spin Double 的槽，并把 T 摆在坑口上方，
     /// 接下来按一下旋转键就能转进槽里（用来验证旋转当下的 spin 判定/音效）。
     /// </summary>
@@ -2242,6 +2288,31 @@ public partial class MainWindow : Window
 
         _engine.DebugPlace(PieceKind.T, Rotation.Zero, 3, 37);
         Board.InvalidateVisual();
+    }
+
+    /// <summary>自检：用手绘接口铺几行带洞的单格垃圾（看渲染和整行消除）。</summary>
+    internal void PaintZenGarbageForSmoke()
+    {
+        if (_engine is null) return;
+
+        var bottom = Astetrisk.Core.Board.TotalRows - 1;
+        _engine.ZenBeginEdit();
+
+        for (var i = 0; i < 3; i++)
+        {
+            var row = bottom - i;
+            for (var x = 0; x < Astetrisk.Core.Board.Width; x++)
+                if (x != 3 + i) _engine.ZenPaint(x, row);
+        }
+
+        // 再画几颗零散的单格，验证"单格垃圾"也能单独存在
+        _engine.ZenPaint(1, bottom - 4);
+        _engine.ZenPaint(6, bottom - 4);
+        _engine.ZenPaint(4, bottom - 5);
+
+        _engine.ZenFinishEdit();
+        Board.InvalidateVisual();
+        UpdateHud();
     }
 
     /// <summary>自检：把旋转当下的判定状态打出来。</summary>
@@ -2368,6 +2439,7 @@ public partial class MainWindow : Window
     {
         if (_engine is null) return;
         _running = false;
+        Board.ZenEditing = false;
 
         // 立刻收掉动作文字并补一次 HUD，避免留下 39/40 这种旧数值。
         _actionHideAtMs = 0;

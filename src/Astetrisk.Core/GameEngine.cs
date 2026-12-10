@@ -52,6 +52,7 @@ public sealed class GameEngine
     private int _dasMs;
     private int _arrMs;
     private int _lockDelayMs;
+    private bool _autoLock;
     private int _sdf;
     private int _maxLockResets;
     private readonly Board _board = new();
@@ -131,6 +132,7 @@ public sealed class GameEngine
         _dasMs = config.DasMs;
         _arrMs = config.ArrMs;
         _lockDelayMs = config.LockDelayMs;
+        _autoLock = config.AutoLock;
         _sdf = config.Sdf;
         _maxLockResets = config.MaxLockResets;
         Seed = seed;
@@ -152,8 +154,15 @@ public sealed class GameEngine
         int? arrMs = null,
         int? lockDelayMs = null,
         int? sdf = null,
-        int? maxLockResets = null)
+        int? maxLockResets = null,
+        bool? autoLock = null)
     {
+        if (autoLock is { } auto)
+        {
+            _autoLock = auto;
+            if (!_autoLock) ResetLockTimer();
+        }
+
         if (gravityMsPerCell is { } gravity) _gravityMs = Math.Max(0, gravity);
         if (dasMs is { } das) _dasMs = Math.Max(0, das);
         if (arrMs is { } arr) _arrMs = Math.Max(0, arr);
@@ -267,6 +276,15 @@ public sealed class GameEngine
 
     /// <summary>是否正在落地锁定计时（方块贴着地面但还没固定）。</summary>
     public bool IsLockPending => _lockRunning && _piece is not null;
+
+    /// <summary>自动固定是否开启（Zen 可以关掉，只有硬降才固定）。</summary>
+    public bool AutoLockEnabled => _autoLock;
+
+    private void ResetLockTimer()
+    {
+        _lockRunning = false;
+        _lockElapsed = 0;
+    }
 
     /// <summary>
     /// 最近一次**成功旋转**当下的 Spin 判定（None 表示只是普通旋转）。
@@ -574,6 +592,71 @@ public sealed class GameEngine
     /// <summary>对手送来垃圾行。先入队，延迟到了才真的压下来。</summary>
     public void ReceiveGarbage(int lines) => _garbage.Send(lines);
 
+    // ================================================================ Zen 手绘
+    // 只能在 Zen 里用：左键铺单格垃圾、右键擦掉，顺便当个摆盘/练习工具。
+
+    /// <summary>Zen 手绘用的"画笔格"：判定能不能在这一格落笔。</summary>
+    private bool CanPaint(int x, int row)
+    {
+        if (_config.Mode != GameMode.Zen || _state != PlayState.Playing) return false;
+        if (!_board.IsInside(x, row)) return false;
+        if (row < Board.VisibleTopRow) return false;   // 缓冲区不给画，看不见
+
+        // 当前方块占着的格子跳过：不然会和活动方块重叠，转起来会莫名其妙卡住。
+        if (_piece is { } piece)
+        {
+            var shape = Pieces.Shape(piece.Kind, piece.Rotation);
+            foreach (var (sx, sy) in shape)
+                if (piece.X + sx == x && piece.Y + sy == row) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>开始一笔手绘：整笔只记一个撤销点，Ctrl+Z 一次撤掉一笔。</summary>
+    public void ZenBeginEdit() => RecordUndo();
+
+    /// <summary>在某格铺一块单格垃圾。返回是否真的改了。</summary>
+    public bool ZenPaint(int x, int row)
+    {
+        if (!CanPaint(x, row)) return false;
+        if (_board[x, row] is not null) return false;
+
+        _board[x, row] = PieceKind.I;
+        _board.MarkGarbage(x, row);
+        return true;
+    }
+
+    /// <summary>擦掉某一格。返回是否真的改了。</summary>
+    public bool ZenErase(int x, int row)
+    {
+        if (!CanPaint(x, row)) return false;
+        if (_board[x, row] is null) return false;
+
+        _board[x, row] = null;
+        return true;
+    }
+
+    /// <summary>
+    /// 一笔画完收尾：满行整行消掉（和 TETR.IO 的 Zen 一样，画满就消）。
+    /// 返回消掉的行数，界面拿它放消行特效。
+    /// </summary>
+    public int ZenFinishEdit()
+    {
+        LastZenClearedRows = Array.Empty<int>();
+        if (_config.Mode != GameMode.Zen || _state != PlayState.Playing) return 0;
+
+        var rows = _board.FindFullRows();
+        if (rows.Count == 0) return 0;
+
+        _board.ClearRows(rows);
+        LastZenClearedRows = rows.ToArray();
+        return rows.Count;
+    }
+
+    /// <summary>上一次手绘收尾消掉的行（界面放特效用）。</summary>
+    public int[] LastZenClearedRows { get; private set; } = Array.Empty<int>();
+
     /// <summary>取走并清空待处理事件。</summary>
     public GameEvent[] DrainEvents()
     {
@@ -762,6 +845,13 @@ public sealed class GameEngine
     {
         if (_piece is null) return;
 
+        // 关掉自动固定：贴地/软降都不锁，必须硬降才固定。
+        if (!_autoLock)
+        {
+            ResetLockTimer();
+            return;
+        }
+
         if (!IsGrounded())
         {
             _lockRunning = false;
@@ -880,7 +970,8 @@ public sealed class GameEngine
         _lockElapsed = 0;
         _lockResets++;
 
-        if (_maxLockResets > 0 && _lockResets >= _maxLockResets) LockPiece();
+        // 关掉自动固定时，"重置次数用完就锁"这条也不该生效，否则摆盘的人会被莫名其妙锁住。
+        if (_autoLock && _maxLockResets > 0 && _lockResets >= _maxLockResets) LockPiece();
     }
 
     private void HardDrop()

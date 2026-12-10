@@ -49,6 +49,12 @@ public sealed class GameConfig
     /// <summary>锁定延迟最多被"移动/旋转"重置几次，达到上限立即锁定。0 表示不限制。</summary>
     public int MaxLockResets { get; init; } = 15;
 
+    /// <summary>
+    /// 自动固定。true = 贴地后按锁定延迟自动锁定（正常规则）；
+    /// false = 贴地/软降都不锁，只有硬降才固定（Zen 摆盘用）。
+    /// </summary>
+    public bool AutoLock { get; init; } = true;
+
     public int DasMs { get; init; } = 100;
 
     /// <summary>自动重复间隔，0 = 瞬间贴墙。</summary>

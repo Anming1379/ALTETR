@@ -130,6 +130,11 @@ internal static partial class Program
         TestUndoFuzz();
         TestZenTopsOutImmediately();
         TestLockProgressFollowsLockTimer();
+        TestAutoLockOffOnlyHardDropLocks();
+        TestAutoLockOnStillLocks();
+        TestZenPaintAndErase();
+        TestZenFullRowClearsOnFinish();
+        TestZenPaintSkipsActivePiece();
 
         FlushSection();
         Console.WriteLine();

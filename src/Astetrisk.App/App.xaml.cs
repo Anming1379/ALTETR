@@ -35,6 +35,7 @@ public partial class App : Application
         else if (e.Args.Contains("--smoke-spin-sound")) RunSmoke(window, "spin-sound");
         else if (e.Args.Contains("--smoke-spin-sound-plain")) RunSmoke(window, "spin-sound-plain");
         else if (e.Args.Contains("--smoke-ui-sound")) RunSmoke(window, "ui-sound");
+        else if (e.Args.Contains("--smoke-zen-edit")) RunSmoke(window, "zen-edit");
         else if (e.Args.Contains("--smoke-lock")) RunSmoke(window, "lock");
         else if (e.Args.Contains("--smoke-lock-flash")) RunSmoke(window, "lock-flash");
         else if (e.Args.Contains("--smoke-zen")) RunSmoke(window, "zen");
@@ -93,6 +94,14 @@ public partial class App : Application
                 await Task.Delay(2300);         // 等倒计时结束、场景稳定
                 window.Dispatcher.Invoke(() => window.SmokeEffects());
                 await Task.Delay(70);
+                break;
+
+            case "zen-edit":
+                // 手绘几行垃圾，看渲染（灰块 + 每行一个洞）。
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2300);
+                window.PaintZenGarbageForSmoke();
+                await Task.Delay(250);
                 break;
 
             case "lock":

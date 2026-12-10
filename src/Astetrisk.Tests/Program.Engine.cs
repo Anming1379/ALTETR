@@ -22,6 +22,7 @@ internal static partial class Program
         public int Seed { get; set; } = 1;
         public int LockDelayMs { get; set; } = 500;
         public int MaxLockResets { get; set; } = 15;
+        public bool AutoLock { get; set; } = true;
         public int DasMs { get; set; } = 110;
         public int ArrMs { get; set; }
         public int Sdf { get; set; } = 20;
@@ -36,6 +37,7 @@ internal static partial class Program
             Mode = Mode,
             LockDelayMs = LockDelayMs,
             MaxLockResets = MaxLockResets,
+            AutoLock = AutoLock,
             DasMs = DasMs,
             ArrMs = ArrMs,
             Sdf = Sdf,
@@ -780,6 +782,97 @@ internal static partial class Program
         engine.Update(400);
         Assert(engine.CurrentPiece is not null || engine.LockProgress <= 1,
             "刷新后重新计时的进度不应越界");
+    }
+
+    /// <summary>
+    /// Zen 关掉自动固定：贴地、软降、放很久都不该锁，只有硬降才固定。
+    /// </summary>
+    private static void TestAutoLockOffOnlyHardDropLocks()
+    {
+        var engine = NewEngine(b => b.AutoLock = false, GameMode.Zen);
+        engine.DebugPlace(PieceKind.O, Rotation.Zero, 4, Board.TotalRows - 2);
+        Assert(engine.DebugGrounded, "O 应该已经贴地");
+
+        var placedBefore = engine.PiecesPlaced;
+
+        // 贴地后一直等：正常规则 500ms 就锁了，关掉之后多久都不锁。
+        engine.Update(5000);
+        Assert(engine.CurrentPiece is not null, "关掉自动固定后不该自动锁");
+        Assert(engine.PiecesPlaced == placedBefore, "不该记一块已放下");
+        Assert(!engine.IsLockPending, "不该在跑锁定计时");
+        Assert(engine.LockProgress <= 0.001, "没有锁定计时，进度应为 0（也就不会变暗）");
+
+        // 贴着地反复左右移动 + 旋转，把重置次数刷爆也不该锁。
+        for (var i = 0; i < 30; i++)
+        {
+            engine.Press(i % 2 == 0 ? GameAction.MoveLeft : GameAction.MoveRight);
+            engine.Press(GameAction.RotateCW);
+            engine.Update(16);
+        }
+
+        Assert(engine.CurrentPiece is not null, "重置次数用完也不该锁（摆盘用）");
+
+        // 硬降才固定。
+        engine.Press(GameAction.HardDrop);
+        Assert(engine.PiecesPlaced == placedBefore + 1, "硬降应该立刻固定这一块");
+    }
+
+    private static void TestAutoLockOnStillLocks()
+    {
+        var engine = NewEngine(b => b.AutoLock = true, GameMode.Zen);
+        engine.DebugPlace(PieceKind.O, Rotation.Zero, 4, Board.TotalRows - 2);
+
+        var placedBefore = engine.PiecesPlaced;
+        engine.Update(600);
+        Assert(engine.PiecesPlaced == placedBefore + 1, "开着自动固定时，贴地 500ms 就该锁");
+    }
+
+    /// <summary>Zen 手绘：左键铺单格垃圾、右键擦，画满一行在收笔时整行消除。</summary>
+    private static void TestZenPaintAndErase()
+    {
+        var engine = NewEngine(b => b.AutoLock = true, GameMode.Zen);
+        var bottom = Board.TotalRows - 1;
+
+        engine.ZenBeginEdit();
+        Assert(engine.ZenPaint(0, bottom), "空格子应该能画上");
+        Assert(!engine.ZenPaint(0, bottom), "已经占了的格子不该再画");
+        Assert(engine.Board[0, bottom] is not null, "画上去之后应该有方块");
+        Assert(engine.Board.IsGarbage(0, bottom), "手绘的格子应该是垃圾色（灰的）");
+
+        Assert(engine.ZenErase(0, bottom), "右键应该能擦掉");
+        Assert(engine.Board[0, bottom] is null, "擦完应该空了");
+        Assert(!engine.ZenErase(0, bottom), "空格子擦不动");
+
+        // 缓冲区（看不见的地方）不给画。
+        Assert(!engine.ZenPaint(3, Board.VisibleTopRow - 1), "可见区之上不该能画");
+    }
+
+    private static void TestZenFullRowClearsOnFinish()
+    {
+        var engine = NewEngine(b => b.AutoLock = true, GameMode.Zen);
+        var bottom = Board.TotalRows - 1;
+
+        engine.ZenBeginEdit();
+        for (var x = 0; x < Board.Width - 1; x++) engine.ZenPaint(x, bottom);
+
+        Assert(engine.ZenFinishEdit() == 0, "没画满就不该消行");
+
+        engine.ZenBeginEdit();
+        engine.ZenPaint(Board.Width - 1, bottom);
+        Assert(engine.ZenFinishEdit() == 1, "画满一行，收笔时应该整行消掉");
+        Assert(engine.Board[0, bottom] is null, "消完之后那一行应该空了");
+        Assert(engine.LastZenClearedRows.Length == 1, "应该记下消掉的那一行");
+    }
+
+    /// <summary>手绘要跳过活动方块占着的格子，否则方块会和场地重叠、转起来卡住。</summary>
+    private static void TestZenPaintSkipsActivePiece()
+    {
+        var engine = NewEngine(b => b.AutoLock = true, GameMode.Zen);
+        engine.DebugPlace(PieceKind.O, Rotation.Zero, 4, Board.VisibleTopRow + 2);
+
+        var cells = engine.CurrentCells;
+        foreach (var (x, y) in cells)
+            Assert(!engine.ZenPaint(x, y), "活动方块占着的格子不该能画");
     }
 
     private static void TestZenTopsOutImmediately()

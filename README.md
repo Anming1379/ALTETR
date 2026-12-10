@@ -325,8 +325,15 @@ assets/               字体与音效（构建时链接到输出目录）
   （RELAXED / ENGAGING / SPICY / **OFF**，OFF 就是不自动下落、软降照常）；
   每条都有英文名 + 中文说明，其它界面保持英文。底部 `RESET` 一键恢复默认。
 - **Zen 右侧设置抽屉**：对局中点右上角的图标展开 270px 抽屉，重力档位 / DAS / ARR /
-  软降 / 幻影 / 网格 / 格子描边都能边玩边调，走 `GameEngine.ApplyLiveTuning` **立刻生效**；
-  拖动过程不落盘，收起抽屉时才存一次。
+  软降 / 自动固定 / 幻影 / 网格 / 格子描边都能边玩边调，走 `GameEngine.ApplyLiveTuning`
+  **立刻生效**；拖动过程不落盘，收起抽屉时才存一次。
+- **Zen 手绘**：鼠标左键拖动画**单格垃圾**（灰块）、右键拖动擦方块；
+  一笔只记一个撤销点（Ctrl+Z 一次撤掉一笔），**收笔时把画满的行整行消掉**
+  （`GameEngine.ZenBeginEdit / ZenPaint / ZenErase / ZenFinishEdit`）。
+  落笔会跳过当前活动方块占着的格子，也不会画到可见区之上。
+- **Zen 自动固定开关**（`AUTO LOCK`）：关掉之后贴地、软降都不锁定，可以一直挪/转，
+  **只有硬降才固定**；「锁定重置次数用完就锁」这条也一并停用
+  （`GameConfig.AutoLock` → `GameEngine.UpdateLock`）。40L 与对战永远是标准规则。
 - **图标**：关闭 / 返回 / 设置把手这类按钮用 Material Symbols Sharp 的字形，**不带边框也不带底色**
   （`IconButton` 样式：悬停变亮、按下缩到 0.86）；关于页两个外链带 `open_in_new` 图标。
 - **界面音效**：所有按钮统一挂 `button-hover`（掠过一个轻响）和 `button`（真的按下），

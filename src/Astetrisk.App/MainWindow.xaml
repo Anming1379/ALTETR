@@ -807,6 +807,17 @@
                             Click="OnZenCloseClick" />
                 </Grid>
 
+                <!-- 手绘操作提示（Zen 独有） -->
+                <TextBlock Grid.Row="1"
+                           Text="左键铺格子 · 右键擦除 · Ctrl+Z 撤销"
+                           HorizontalAlignment="Left"
+                           VerticalAlignment="Bottom"
+                           Margin="0,0,0,-6"
+                           FontFamily="{x:Static local:AppFonts.Cjk}"
+                           FontSize="10"
+                           Foreground="{StaticResource DimBrush}"
+                           Visibility="Visible" />
+
                 <ScrollViewer Grid.Row="1"
                               Margin="0,8,0,0"
                               VerticalScrollBarVisibility="Auto"

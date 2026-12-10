@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using Astetrisk.Core;
 using Astetrisk.App.Rendering;
@@ -53,9 +54,138 @@ public sealed class BoardView : FrameworkElement
 
     private static readonly SolidColorBrush WatermarkBrush = Frozen(Color.FromArgb(18, 0xCD, 0xD6, 0xF4));
 
+    /// <summary>Zen 手绘：这一格能不能动（由外面根据模式/是否在对局中控制）。</summary>
+    public bool ZenEditing { get; set; }
+
+    /// <summary>Zen 手绘：一笔开始（整笔记一个撤销点）。</summary>
+    public event Action? ZenEditBegin;
+
+    /// <summary>Zen 手绘：涂到某一格（x, row, erase）。</summary>
+    public event Action<int, int, bool>? ZenEdit;
+
+    /// <summary>Zen 手绘：一笔结束（这时候才整行消除）。</summary>
+    public event Action? ZenEditEnd;
+
+    private double _cell = 1;
+    private double _originX;
+    private double _originY;
+    private bool _painting;
+    private bool _erasing;
+    private (int X, int Y)? _lastPainted;
+
     public BoardView()
     {
         ClipToBounds = true;
+        Cursor = Cursors.Arrow;
+    }
+
+    /// <summary>把控件坐标换算成场地格坐标（含可见区偏移）。</summary>
+    private bool TryCellAt(Point point, out int x, out int row)
+    {
+        x = row = 0;
+        if (_cell <= 0) return false;
+
+        var cx = (int)Math.Floor((point.X - _originX) / _cell);
+        var cy = (int)Math.Floor((point.Y - _originY) / _cell);
+        if (cx < 0 || cx >= Board.Width || cy < 0 || cy >= Board.VisibleRows) return false;
+
+        x = cx;
+        row = cy + Board.VisibleTopRow;
+        return true;
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        StartPaint(e.GetPosition(this), erase: false);
+    }
+
+    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonDown(e);
+        StartPaint(e.GetPosition(this), erase: true);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+
+        // 鼠标左键/右键都按着的时候都能画（拖出控件外再拖回来也不会断）。
+        if (!_painting || !ZenEditing) return;
+        PaintTo(e.GetPosition(this));
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (!_erasing) StopPaint();
+    }
+
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonUp(e);
+        if (_erasing) StopPaint();
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        StopPaint();
+    }
+
+    private void StartPaint(Point point, bool erase)
+    {
+        if (!ZenEditing) return;
+        if (!TryCellAt(point, out var x, out var row)) return;
+
+        _painting = true;
+        _erasing = erase;
+        _lastPainted = null;
+
+        CaptureMouse();
+        ZenEditBegin?.Invoke();
+        PaintCell(x, row);
+    }
+
+    /// <summary>把从上一格到这一格之间经过的格子都补上，快速拖动不会漏格。</summary>
+    private void PaintTo(Point point)
+    {
+        if (!TryCellAt(point, out var x, out var row)) return;
+
+        if (_lastPainted is { } last)
+        {
+            var steps = Math.Max(Math.Abs(x - last.X), Math.Abs(row - last.Y));
+            for (var i = 1; i <= steps; i++)
+            {
+                var ix = (int)Math.Round(last.X + (x - last.X) * (double)i / steps);
+                var iy = (int)Math.Round(last.Y + (row - last.Y) * (double)i / steps);
+                PaintCell(ix, iy);
+            }
+
+            return;
+        }
+
+        PaintCell(x, row);
+    }
+
+    private void PaintCell(int x, int row)
+    {
+        if (_lastPainted is { } last && last.X == x && last.Y == row) return;
+
+        _lastPainted = (x, row);
+        ZenEdit?.Invoke(x, row, _erasing);
+    }
+
+    private void StopPaint()
+    {
+        if (!_painting) return;
+
+        _painting = false;
+        _erasing = false;
+        _lastPainted = null;
+
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        ZenEditEnd?.Invoke();
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -198,6 +328,10 @@ public sealed class BoardView : FrameworkElement
         var boardHeight = cell * Board.VisibleRows;
         var originX = Math.Round((ActualWidth - boardWidth) / 2 * scale) / scale;
         var originY = Math.Round((ActualHeight - boardHeight) / 2 * scale) / scale;
+
+        _cell = cell;
+        _originX = originX;
+        _originY = originY;
 
         var boardRect = new Rect(originX, originY, boardWidth, boardHeight);
         dc.DrawRectangle(BoardBackground, null, boardRect);

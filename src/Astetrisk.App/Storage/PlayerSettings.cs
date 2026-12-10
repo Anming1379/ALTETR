@@ -21,6 +21,9 @@ public sealed class PlayerSettings
 
     public int NextPreview { get; set; } = 5;
 
+    /// <summary>Zen 的自动固定。关掉后贴地/软降都不锁，必须硬降才固定。</summary>
+    public bool AutoLock { get; set; } = true;
+
     public bool ShowGhost { get; set; } = true;
 
     public bool ShowGrid { get; set; } = true;
