@@ -369,7 +369,9 @@ public partial class MainWindow : Window
           $"meter={VsPlayerGarbage.ActualWidth:0}x{VsPlayerGarbage.ActualHeight:0}" +
           $"@{VsPlayerGarbage.TranslatePoint(new Point(0, 0), this).Y:0}/" +
           $"{VsPlayerBoard.TranslatePoint(new Point(0, 0), this).Y:0} " +
-          $"window={Width:0}x{Height:0}";
+          $"window={Width:0}x{Height:0} " +
+          $"need={VersusGrid.DesiredSize.Width:0.#}x{VersusGrid.DesiredSize.Height:0.#} " +
+          $"viewbox={VersusRoot.ActualWidth:0.#} [{VersusWidthProbe}] work={SystemParameters.WorkArea.Width:0.#}";
 
     /// <summary>自检用：模拟把鼠标移到标题上。</summary>
     internal void HoverTitleForSmoke()
@@ -644,6 +646,12 @@ public partial class MainWindow : Window
 
         VersusRoot.Visibility = Visibility.Visible;
         SyncVersusGeometry();
+
+        // 等这一轮布局跑完再量内容宽度 —— 刚切成可见时 ActualWidth 还是 0，
+        // 直接量会把"窗口里非内容的那一圈"算少，窗口也就补不够。
+        Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Loaded,
+            new Action(EnsureVersusWidth));
         Anim.ZoomIn(VersusRoot, 0.97, 240);
 
         Anim.RiseIn(VsHoldPreview, 10, 300, 40);
@@ -669,7 +677,13 @@ public partial class MainWindow : Window
     /// </summary>
     private void SyncVersusGeometry()
     {
-        var available = ActualHeight - 40;                    // 上下各留 20 的呼吸空间（DIP）
+        // 用**客户区**高度（ActualHeight 含标题栏），这样算出来的格子大小和单人完全一致：
+        // 单人的 BoardView 也是拿客户区高度当约束的。
+        var clientHeight = Content is FrameworkElement root && root.ActualHeight > 0
+            ? root.ActualHeight
+            : ActualHeight;
+
+        var available = clientHeight - 40;                    // 上下各留 20 的呼吸空间（DIP）
         var rows = Astetrisk.Core.Board.VisibleRows + BoardView.MaxOverflowRows * 2;
 
         // 和 BoardView.MeasureOverride 一样按物理像素取整，两边的格子大小才会完全一致。
@@ -690,6 +704,43 @@ public partial class MainWindow : Window
 
         var band = cell * BoardView.MaxOverflowRows;
         VersusGrid.Margin = new Thickness(0, band, 0, band);
+    }
+
+    /// <summary>
+    /// 窗口太窄装不下两块场地时，把窗口**加宽**（上限是工作区的 98%）。
+    ///
+    /// 对战整块内容套着 Viewbox（只缩不放），装不下就会等比缩小 —— 场地也就跟着变小，
+    /// 看起来和单人不一样大。这里按内容的自然宽度把窗口补够，场地就能保持单人那个尺寸。
+    /// 高度不用动：格子大小本来就是按窗口高度算出来的，加宽不会改变它。
+    /// </summary>
+    /// <summary>自检用：最近一次"补窗口宽度"的输入。</summary>
+    internal string VersusWidthProbe { get; private set; } = "none";
+
+    private void EnsureVersusWidth()
+    {
+        if (!IsLoaded || VersusRoot.Child is not FrameworkElement content) return;
+
+        content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+
+        // 窗口宽度里有多少是"非内容"的（根布局留白 + Viewbox 自己的 margin）。
+        // 直接量出来最准 —— 写死 28 会少算一圈，最后还是会被 Viewbox 缩小一点点。
+        var overhead = VersusRoot.ActualWidth > 0
+            ? Math.Max(0, Width - VersusRoot.ActualWidth)
+            : 36;
+
+        var need = content.DesiredSize.Width + overhead + 4;
+        VersusWidthProbe = $"need={need:0.#} overhead={overhead:0.#} w={Width:0.#}";
+        if (need <= 0 || need <= Width) return;
+
+        var work = SystemParameters.WorkArea;
+        var target = Math.Min(need, work.Width * 0.98);
+        if (target <= Width + 4) return;
+
+        Width = target;
+        Left = work.Left + (work.Width - Width) / 2;
+        if (Left < work.Left) Left = work.Left;
+        if (Left + Width > work.Right) Left = Math.Max(work.Left, work.Right - Width);
+        if (Top + Height > work.Bottom) Top = Math.Max(work.Top, work.Bottom - Height);
     }
 
     private void BuildWinPips()
