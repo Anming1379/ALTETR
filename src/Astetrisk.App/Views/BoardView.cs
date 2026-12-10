@@ -79,9 +79,7 @@ public sealed class BoardView : FrameworkElement
     /// </summary>
     public const int MaxOverflowRows = 4;
 
-    /// <summary>场地高度占控件高度的比例（控件上面还留了 MaxOverflowRows 行给溢出区）。</summary>
-    public static readonly double FieldRatio =
-        Board.VisibleRows / (double)(Board.VisibleRows + MaxOverflowRows);
+
 
     public BoardView()
     {
@@ -218,12 +216,6 @@ public sealed class BoardView : FrameworkElement
         // 下方那 3 行只是让场地在窗口里保持垂直居中（不然会被溢出区顶得偏下）。
         var reservedRows = Board.VisibleRows + MaxOverflowRows * 2;
 
-        // 父级高度无限 = 外面套了 Viewbox（对战），整体会被等比缩放。
-        // 这种情况把溢出区算进控件自己的高度，缩放时才会给它留地方，不会被窗口顶边切掉；
-        // 有确定高度时（单人）控件只占场地 20 行，溢出区画到控件外面，场地保持居中。
-        var reserveBand = double.IsInfinity(availableSize.Height);
-        var layoutRows = reserveBand ? Board.VisibleRows + MaxOverflowRows : Board.VisibleRows;
-
         var maxWidth = double.IsInfinity(availableSize.Width) ? MaxCellSize * Board.Width : availableSize.Width;
         var maxHeight = double.IsInfinity(availableSize.Height) ? MaxCellSize * reservedRows : availableSize.Height;
 
@@ -236,8 +228,8 @@ public sealed class BoardView : FrameworkElement
 
         var cell = cellPixels / scale;
         MeasureProbe = $"avail={availableSize.Width:0.#}x{availableSize.Height:0.#} " +
-                       $"scale={scale:0.##} rows={reservedRows} layout={layoutRows} cell={cell:0.##}";
-        return new Size(cell * Board.Width, cell * layoutRows);
+                       $"scale={scale:0.##} rows={reservedRows} cell={cell:0.##}";
+        return new Size(cell * Board.Width, cell * Board.VisibleRows);
     }
 
     public GameEngine? Engine { get; set; }

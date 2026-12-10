@@ -131,6 +131,7 @@ public partial class MainWindow : Window
 
         InstallUiSounds();
         InstallZenEditing();
+        SizeChanged += (_, _) => SyncVersusGeometry();
         ApplyDisplaySettings();
         ApplyKeyBindings();
         UpdateBestText();
@@ -642,7 +643,7 @@ public partial class MainWindow : Window
         ApplyDisplaySettings();
 
         VersusRoot.Visibility = Visibility.Visible;
-        EnsureVersusWindowSize();
+        SyncVersusGeometry();
         Anim.ZoomIn(VersusRoot, 0.97, 240);
 
         Anim.RiseIn(VsHoldPreview, 10, 300, 40);
@@ -655,37 +656,40 @@ public partial class MainWindow : Window
         Focus();
     }
 
-    /// <summary>窗口装不下两个场地时自动变大（上限是工作区）。</summary>
-    private void EnsureVersusWindowSize()
+    /// <summary>
+    /// 对战的场地尺寸要和单人一致。
+    ///
+    /// 对战整块内容外面套了 Viewbox，它按"无限大"去量里面的东西，BoardView 就会直接顶到
+    /// MaxCellSize（32 DIP），比单人（受窗口高度限制）胖一圈；Viewbox 又只会缩小不会放大，
+    /// 于是对战永远是最胖的那个、还因为要给溢出区留位置而显得往下坐。
+    ///
+    /// 这里按单人同一套规则算出格子大小，直接给两块场地设死 Width/Height，
+    /// 再给内层 Grid 加上下边距把溢出区的位置留出来 ——
+    /// 两边场地一样大、都在窗口里垂直居中、标签也和网格顶部对齐。
+    /// </summary>
+    private void SyncVersusGeometry()
     {
-        if (VersusRoot.Child is not FrameworkElement inner) return;
+        var available = ActualHeight - 40;                    // 上下各留 20 的呼吸空间（DIP）
+        var rows = Astetrisk.Core.Board.VisibleRows + BoardView.MaxOverflowRows * 2;
 
-        inner.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var need = inner.DesiredSize;
+        // 和 BoardView.MeasureOverride 一样按物理像素取整，两边的格子大小才会完全一致。
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        if (scale <= 0) scale = 1;
 
-        if (need.Width <= 0 || need.Height <= 0) return;
+        var cell = Math.Floor(Math.Min(BoardView.MaxCellSize, available / rows) * scale) / scale;
+        if (cell <= 4) return;
 
-        var work = SystemParameters.WorkArea;
-        var targetWidth = Math.Min(Math.Max(Width, need.Width + 56), work.Width * 0.98);
-        var targetHeight = Math.Min(Math.Max(Height, need.Height + 96), work.Height * 0.98);
+        var fieldWidth = cell * Astetrisk.Core.Board.Width;
+        var fieldHeight = cell * Astetrisk.Core.Board.VisibleRows;
 
-        var grew = false;
-
-        if (targetWidth > Width) { Width = targetWidth; grew = true; }
-        if (targetHeight > Height) { Height = targetHeight; grew = true; }
-
-        // 变大之后重新摆到屏幕正中间（不然会从中间往外长，一半跑出屏幕）。
-        if (grew)
+        foreach (var board in new[] { VsPlayerBoard, VsAiBoard })
         {
-            Left = work.Left + (work.Width - Width) / 2;
-            Top = work.Top + (work.Height - Height) / 2;
+            board.Width = fieldWidth;
+            board.Height = fieldHeight;
         }
 
-        // 兜底：别跑到屏幕外面去。
-        if (Left + Width > work.Right) Left = Math.Max(work.Left, work.Right - Width);
-        if (Top + Height > work.Bottom) Top = Math.Max(work.Top, work.Bottom - Height);
-        if (Left < work.Left) Left = work.Left;
-        if (Top < work.Top) Top = work.Top;
+        var band = cell * BoardView.MaxOverflowRows;
+        VersusGrid.Margin = new Thickness(0, band, 0, band);
     }
 
     private void BuildWinPips()
