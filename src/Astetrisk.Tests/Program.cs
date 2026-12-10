@@ -250,18 +250,29 @@ internal static partial class Program
             }
         }
 
-        // 生成位置：J/L/S/T/Z 与 O 落在可见区最上两行，I 落在可见区第一行。
-        foreach (var kind in new[] { PieceKind.J, PieceKind.L, PieceKind.S, PieceKind.T, PieceKind.Z })
+        // 生成位置：所有方块一开始都在可见区**上方两格**（18 / 19），再落进场地。
+        foreach (var kind in new[] { PieceKind.J, PieceKind.L, PieceKind.S, PieceKind.T, PieceKind.Z, PieceKind.O })
         {
             var rows = Pieces.Shape(kind, Rotation.Zero).Select(c => c.Y + Pieces.SpawnY(kind)).Distinct().ToArray();
-            Assert(rows.SequenceEqual(new[] { 20, 21 }), $"{kind} 生成行应为 20/21，实际 {string.Join(",", rows)}");
+            Assert(rows.SequenceEqual(new[] { 18, 19 }), $"{kind} 生成行应为 18/19，实际 {string.Join(",", rows)}");
         }
 
         var iRow = Pieces.Shape(PieceKind.I, Rotation.Zero).Select(c => c.Y + Pieces.SpawnY(PieceKind.I)).Distinct().ToArray();
-        Assert(iRow.SequenceEqual(new[] { 20 }), $"I 生成行应为 20，实际 {string.Join(",", iRow)}");
+        Assert(iRow.SequenceEqual(new[] { 18 }), $"I 生成行应为 18，实际 {string.Join(",", iRow)}");
 
-        var oRows = Pieces.Shape(PieceKind.O, Rotation.Zero).Select(c => c.Y + Pieces.SpawnY(PieceKind.O)).Distinct().ToArray();
-        Assert(oRows.SequenceEqual(new[] { 20, 21 }), $"O 生成行应为 20/21，实际 {string.Join(",", oRows)}");
+        // 整个方块都在可见区之上（最下面一行最多贴到顶边上面那一行）。
+        foreach (var kind in Enum.GetValues<PieceKind>())
+        {
+            var rows = Pieces.Shape(kind, Rotation.Zero)
+                .Select(c => c.Y + Pieces.SpawnY(kind))
+                .Distinct()
+                .ToArray();
+
+            Assert(rows.All(r => r < Board.VisibleTopRow),
+                $"{kind} 生成时应该完全在可见区上方，实际占用 {string.Join(",", rows)}");
+            Assert(rows.Max() == Board.VisibleTopRow - 1 || rows.Max() == Board.VisibleTopRow - 2,
+                $"{kind} 生成时应该紧贴可见区顶边之上，实际最下面是第 {rows.Max()} 行");
+        }
     }
 
     // ---------------------------------------------------------------- 7-Bag

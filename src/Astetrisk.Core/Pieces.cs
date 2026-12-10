@@ -11,10 +11,17 @@ public static class Pieces
     public const int SpawnColumnO = 4;
     public const int SpawnColumnI = 3;
 
-    /// <summary>方块生成时包围盒左上角所在的行（可见区最上两行为 20 / 21）。</summary>
-    public const int SpawnRowJlstz = 20;
-    public const int SpawnRowO = 20;
-    public const int SpawnRowI = 19;
+    /// <summary>
+    /// 方块生成时包围盒左上角所在的行。
+    ///
+    /// 生成位放在可见区**上方两格**（可见区最上面一行是 `Board.VisibleTopRow` = 20）：
+    /// 玩家的格子落在 18 / 19，也就是整个方块先出现在场地上方，
+    /// 再跟着重力落进场地（TETR.IO 也是从场外落进来的）。
+    /// I 的掩码第一行是空的，所以它的包围盒要再往上一行。
+    /// </summary>
+    public const int SpawnRowJlstz = Board.VisibleTopRow - 2;
+    public const int SpawnRowO = Board.VisibleTopRow - 2;
+    public const int SpawnRowI = Board.VisibleTopRow - 3;
 
     private static readonly string[][] Masks =
     {

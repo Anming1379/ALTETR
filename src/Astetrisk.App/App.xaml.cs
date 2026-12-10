@@ -35,6 +35,7 @@ public partial class App : Application
         else if (e.Args.Contains("--smoke-spin-sound")) RunSmoke(window, "spin-sound");
         else if (e.Args.Contains("--smoke-spin-sound-plain")) RunSmoke(window, "spin-sound-plain");
         else if (e.Args.Contains("--smoke-ui-sound")) RunSmoke(window, "ui-sound");
+        else if (e.Args.Contains("--smoke-spawn")) RunSmoke(window, "spawn");
         else if (e.Args.Contains("--smoke-overflow")) RunSmoke(window, "overflow");
         else if (e.Args.Contains("--smoke-overflow-versus")) RunSmoke(window, "overflow-versus");
         else if (e.Args.Contains("--smoke-zen-edit")) RunSmoke(window, "zen-edit");
@@ -96,6 +97,12 @@ public partial class App : Application
                 await Task.Delay(2300);         // 等倒计时结束、场景稳定
                 window.Dispatcher.Invoke(() => window.SmokeEffects());
                 await Task.Delay(70);
+                break;
+
+            case "spawn":
+                // 刚开局（还没落下来）：方块应该出现在可见区**上方两格**。
+                window.StartGame(GameMode.Zen);
+                await Task.Delay(2350);
                 break;
 
             case "overflow":

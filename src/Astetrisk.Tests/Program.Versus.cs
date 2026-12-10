@@ -622,11 +622,11 @@ internal static partial class Program
         var engine = new GameEngine(VersusConfig(), 42);
         engine.Update(1);
 
-        // 把生成区堵死（3~6 列的第 20/21 行），并且这一手不消行。
+        // 把生成区堵死（3~6 列，可见区上方两格 = 第 18/19 行），并且这一手不消行。
         for (var x = 3; x < 7; x++)
         {
-            engine.Board[x, Board.VisibleTopRow] = PieceKind.T;
-            engine.Board[x, Board.VisibleTopRow + 1] = PieceKind.T;
+            engine.Board[x, Board.VisibleTopRow - 2] = PieceKind.T;
+            engine.Board[x, Board.VisibleTopRow - 1] = PieceKind.T;
         }
 
         engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 0, 15, false);
