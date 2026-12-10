@@ -705,6 +705,25 @@ internal static partial class Program
 
     // ---------------------------------------------------------------- AI
 
+    /// <summary>手滑率要真的生效：EASY 打一段时间应该记录到若干次失误。</summary>
+    private static void TestBotMistakesHappen()
+    {
+        var engine = new GameEngine(VersusConfig(), 77);
+        var bot = new VersusBot(engine, BotLevel.Easy, 9);
+        engine.Update(1);
+
+        for (var i = 0; i < 60_000; i++)
+        {
+            bot.Update(1);
+            engine.Update(1);
+            engine.DrainEvents();
+            if (engine.State == PlayState.Finished) break;
+        }
+
+        Assert(bot.Mistakes > 0, $"EASY 打 60 秒应该手滑过几次，实际 {bot.Mistakes}");
+        Assert(bot.Mistakes < bot.PlanCount, "不可能每一手都手滑");
+    }
+
     private static void TestBotPlaysWithinRules()
     {
         foreach (var level in new[] { BotLevel.Easy, BotLevel.Normal, BotLevel.Hard })
@@ -747,9 +766,10 @@ internal static partial class Program
         Assert(engine.Lines > 0, $"Hard 的 AI 打了 90 秒至少该消掉几行，实际 {engine.Lines} 行");
     }
 
-    private static void TestBotLevelsDifferOnlyBySpeed()
+    private static void TestBotLevelsAreOrderedByStrength()
     {
-        // 三档用的是同一套决策，只有手速不同：同样时间里快的放得多、消得多。
+        // 三档用的是同一套评价函数，差别在手速 + 手滑概率：
+        // 同样时间里快的放得多、消得多，手滑次数少。
         static (int Pieces, int Lines, int Plans) Run(BotLevel level)
         {
             var engine = new GameEngine(VersusConfig(), 31);
@@ -777,5 +797,21 @@ internal static partial class Program
 
         // 三档都不能一上来就自己把自己玩死。
         Assert(easy.Plans > 10 && hard.Plans > 50, "AI 应该一直在正常规划落点");
+
+        // 手滑概率单调递减：EASY 最容易看走眼，HARD 基本不失误。
+        Assert(new VersusBot(new GameEngine(VersusConfig(), 1), BotLevel.Easy).MistakeChance >
+               new VersusBot(new GameEngine(VersusConfig(), 1), BotLevel.Normal).MistakeChance,
+            "EASY 的手滑概率应该比 NORMAL 高");
+        Assert(new VersusBot(new GameEngine(VersusConfig(), 1), BotLevel.Normal).MistakeChance >
+               new VersusBot(new GameEngine(VersusConfig(), 1), BotLevel.Hard).MistakeChance,
+            "NORMAL 的手滑概率应该比 HARD 高");
+
+        // 手速单调递减（想得越久越慢）。
+        Assert(new VersusBot(new GameEngine(VersusConfig(), 1), BotLevel.Easy).ThinkMs >
+               new VersusBot(new GameEngine(VersusConfig(), 1), BotLevel.Normal).ThinkMs,
+            "EASY 应该想得比 NORMAL 久");
+        Assert(new VersusBot(new GameEngine(VersusConfig(), 1), BotLevel.Normal).ThinkMs >
+               new VersusBot(new GameEngine(VersusConfig(), 1), BotLevel.Hard).ThinkMs,
+            "NORMAL 应该想得比 HARD 久");
     }
 }

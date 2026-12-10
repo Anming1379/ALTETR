@@ -2,7 +2,10 @@
 
 namespace Astetrisk.Core.Ai;
 
-/// <summary>对战 AI 的难度。只影响"手速"，不影响"脑子"。</summary>
+/// <summary>
+/// 对战 AI 的难度。影响两件事：**手速**（想多久、每次按键隔多久）和
+/// **手滑概率**（偶尔不选最优落点，随便放一个能放下的位置）。
+/// </summary>
 public enum BotLevel
 {
     Easy,
@@ -11,8 +14,9 @@ public enum BotLevel
 }
 
 /// <summary>
-/// 对战 AI。三档难度用的是**同一套决策**，只有思考和按键的快慢不同：
-/// 想让它变弱就让它慢，而不是让它下得蠢。
+/// 三档用的是**同一套评价函数**，差别只在手速和手滑概率。
+/// 光靠手速拉差距的话，EASY 会慢到像根木桩、HARD 又会快到人类根本打不过，
+/// 所以高难度不再一味提速，而是留一点点失误空间。
 ///
 /// 决策方式：枚举"当前方块每种旋转态 x 每一列"的所有落点，拿场地副本试摆一次，
 /// 用一套线性评价函数打分（落点高度、消掉自己几格、行/列接缝、空洞、井深），
@@ -49,15 +53,22 @@ public sealed class VersusBot
     /// <summary>下一次操作前的等待（毫秒）。</summary>
     private int _actionRemaining;
 
+    private readonly Random _random;
+
     public VersusBot(GameEngine engine, BotLevel level, int seed = 0)
     {
         _engine = engine;
         _level = level;
-        _ = seed; // 决策是确定性的，保留参数只是为了接口稳定
+
+        // 只有"手滑"用到随机；同一个 seed 跑出来的比赛一样，方便复现和测试。
+        _random = new Random(seed == 0 ? 0x5EED : seed);
     }
 
     /// <summary>一共做过几次落点决策（测试用）。</summary>
     public int PlanCount { get; private set; }
+
+    /// <summary>其中有多少次是"手滑"乱放的（测试/调参用）。</summary>
+    public int Mistakes { get; private set; }
 
     /// <summary>上一次决策的目标（测试用）。</summary>
     public (Rotation Rotation, int X) LastPlan { get; private set; }
@@ -65,19 +76,33 @@ public sealed class VersusBot
     /// <summary>开局到第一次按键等多久（会被重力上限压住，见下面的 Delay）。</summary>
     public int ThinkMs => _level switch
     {
-        BotLevel.Easy => 1600,
-        BotLevel.Normal => 340,
-        BotLevel.Hard => 100,
-        _ => 340,
+        BotLevel.Easy => 570,
+        BotLevel.Normal => 500,
+        BotLevel.Hard => 350,
+        _ => 500,
     };
 
     /// <summary>两次按键之间的间隔。</summary>
     public int ActionMs => _level switch
     {
-        BotLevel.Easy => 380,
-        BotLevel.Normal => 78,
-        BotLevel.Hard => 28,
-        _ => 78,
+        BotLevel.Easy => 120,
+        BotLevel.Normal => 70,
+        BotLevel.Hard => 40,
+        _ => 70,
+    };
+
+    /// <summary>
+    /// 手滑概率：这一手不用最优落点，随便挑一个能放下的位置。
+    ///
+    /// 单纯靠手速分难度的话，EASY 慢得像木桩、HARD 快到没法打；
+    /// 加一点手滑，高难度才有破绽，低难度也不会傻站着。
+    /// </summary>
+    public double MistakeChance => _level switch
+    {
+        BotLevel.Easy => 0.10,
+        BotLevel.Normal => 0.06,
+        BotLevel.Hard => 0.02,
+        _ => 0.08,
     };
 
     // 真实等待时间：再慢也不能慢过重力。否则方块在它还没想完／没走完的时候就掉下去锁住了，
@@ -123,6 +148,22 @@ public sealed class VersusBot
 
         var best = Best(board, piece.Kind);
 
+        // 手滑：偶尔不选最优解，随便丢一个下去（真人也会看走眼）。
+        if (MistakeChance > 0 && _random.NextDouble() < MistakeChance &&
+            RandomPlacement(board, piece.Kind) is { } sloppy)
+        {
+            _targetRotation = sloppy.Rotation;
+            _targetX = sloppy.X;
+            _planned = true;
+            _plannedFor = _engine.PiecesPlaced;
+            _lastSeen = null;
+            _noProgress = 0;
+            PlanCount++;
+            Mistakes++;
+            LastPlan = (sloppy.Rotation, sloppy.X);
+            return;
+        }
+
         // 比较一下"先 Hold"：如果手里的/下一块明显更好，就换掉。
         if (_engine.CanHold)
         {
@@ -147,6 +188,24 @@ public sealed class VersusBot
         _noProgress = 0;
         PlanCount++;
         LastPlan = (best.Rotation, best.X);
+    }
+
+    /// <summary>
+    /// 随手挑一个放得下的落点（"手滑"用）。
+    /// 随机试几个组合，挑不到就返回 null，让调用方用最优解。
+    /// </summary>
+    private (Rotation Rotation, int X)? RandomPlacement(Board board, PieceKind kind)
+    {
+        for (var attempt = 0; attempt < 24; attempt++)
+        {
+            var rotation = (Rotation)_random.Next(4);
+            var x = _random.Next(-2, Board.Width);
+
+            if (FindLanding(board, Pieces.Shape(kind, rotation), x) is null) continue;
+            return (rotation, x);
+        }
+
+        return null;
     }
 
     /// <summary>枚举所有（旋转态, 列）组合，返回打分最高的那个。</summary>

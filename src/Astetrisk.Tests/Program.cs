@@ -120,7 +120,8 @@ internal static partial class Program
         Section("对战：AI");
         TestBotPlaysWithinRules();
         TestBotClearsLines();
-        TestBotLevelsDifferOnlyBySpeed();
+        TestBotLevelsAreOrderedByStrength();
+        TestBotMistakesHappen();
 
         Section("引擎：Zen 撤销");
         TestUndoRedo();
