@@ -625,6 +625,7 @@ internal static partial class Program
         // 把生成区堵死（3~6 列，可见区上方两格 = 第 18/19 行），并且这一手不消行。
         for (var x = 3; x < 7; x++)
         {
+            engine.Board[x, Board.VisibleTopRow - 3] = PieceKind.T;
             engine.Board[x, Board.VisibleTopRow - 2] = PieceKind.T;
             engine.Board[x, Board.VisibleTopRow - 1] = PieceKind.T;
         }

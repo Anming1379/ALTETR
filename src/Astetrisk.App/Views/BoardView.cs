@@ -81,10 +81,17 @@ public sealed class BoardView : FrameworkElement
 
     public BoardView()
     {
-        // 溢出的行要画到场地矩形上面去，裁到控件边界就看不见了。
-        ClipToBounds = false;
+        // 溢出区已经在控件内部（见 MeasureOverride），裁到控件边界没有问题。
+        ClipToBounds = true;
         Cursor = Cursors.Arrow;
     }
+
+    /// <summary>当前格子的边长（DIP）。渲染过一次之后才有意义。</summary>
+    public double CellSize => _cell;
+
+    /// <summary>场地某一格的中心点（控件坐标），粒子层定位用。</summary>
+    public Point CellCenter(int x, int row) =>
+        new(_originX + (x + 0.5) * _cell, _originY + (row - Board.VisibleTopRow + 0.5) * _cell);
 
     /// <summary>把控件坐标换算成场地格坐标（含可见区偏移）。</summary>
     private bool TryCellAt(Point point, out int x, out int row)
@@ -200,18 +207,22 @@ public sealed class BoardView : FrameworkElement
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         if (scale <= 0) scale = 1;
 
+        // 控件高度 = 场地 20 行 + 上方 3 行"溢出区"（方块从场外落进来时露在这里）。
+        // 把溢出区算进来，格子就会自动缩小一点，保证场地上方那几行永远看得见。
+        var totalRows = Board.VisibleRows + MaxOverflowRows;
+
         var maxWidth = double.IsInfinity(availableSize.Width) ? MaxCellSize * Board.Width : availableSize.Width;
-        var maxHeight = double.IsInfinity(availableSize.Height) ? MaxCellSize * Board.VisibleRows : availableSize.Height;
+        var maxHeight = double.IsInfinity(availableSize.Height) ? MaxCellSize * totalRows : availableSize.Height;
 
         var cellPixels = Math.Floor(Math.Min(
-            Math.Min(maxWidth * scale / Board.Width, maxHeight * scale / Board.VisibleRows),
+            Math.Min(maxWidth * scale / Board.Width, maxHeight * scale / totalRows),
             MaxCellSize * scale));
         if (cellPixels < 8) cellPixels = 8;
 
         BlockVisuals.SetPixelScale(scale);
 
         var cell = cellPixels / scale;
-        return new Size(cell * Board.Width, cell * Board.VisibleRows);
+        return new Size(cell * Board.Width, cell * totalRows);
     }
 
     public GameEngine? Engine { get; set; }
@@ -325,7 +336,7 @@ public sealed class BoardView : FrameworkElement
 
         var cellPixels = Math.Floor(Math.Min(
             ActualWidth * scale / Board.Width,
-            ActualHeight * scale / Board.VisibleRows));
+            ActualHeight * scale / (Board.VisibleRows + MaxOverflowRows)));
         if (cellPixels < 4) return;
 
         BlockVisuals.SetPixelScale(scale);
@@ -333,8 +344,10 @@ public sealed class BoardView : FrameworkElement
         var cell = cellPixels / scale;
         var boardWidth = cell * Board.Width;
         var boardHeight = cell * Board.VisibleRows;
+
+        // 场地贴着控件底部，剩下的高度全给上方那几行溢出区。
         var originX = Math.Round((ActualWidth - boardWidth) / 2 * scale) / scale;
-        var originY = Math.Round((ActualHeight - boardHeight) / 2 * scale) / scale;
+        var originY = Math.Round((ActualHeight - boardHeight) * scale) / scale;
 
         _cell = cell;
         _originX = originX;
@@ -345,6 +358,10 @@ public sealed class BoardView : FrameworkElement
 
         // 网格线：偏移半个物理像素，保证落在整像素上、和方块描边完全重合。
         var hair = 1.0 / scale;
+
+        // 场地边框紧接着画：方块/垃圾/闪光都压在它上面。
+        // 以前边框放在最后一个画，露在场地上方的方块会被顶边那条线切成两半。
+        dc.DrawRectangle(null, ThinPen(BorderColor, hair), boardRect);
         if (ShowGrid)
         {
             var half = hair / 2;
@@ -479,10 +496,6 @@ public sealed class BoardView : FrameworkElement
                     dc, activeKind.Value, originX + x * cell, originY + screenRow * cell, cell, false,
                     BlockVisuals.Of(activeSet, x, row), dim: lockDim);
             }
-
-            // 当前方块有部分在可见区之上时，在顶边画一条淡淡的提示线。
-            if (activeCells.Any(c => c.Y < Board.VisibleTopRow))
-                dc.DrawRectangle(OffscreenHintBrush, null, new Rect(originX, originY, boardWidth, 1));
         }
 
         // 锁定闪光（落地曝光）。
@@ -545,8 +558,6 @@ public sealed class BoardView : FrameworkElement
                 null,
                 new Rect(originX, originY + top * cell, boardWidth, (bottom - top + 1) * cell));
         }
-
-        dc.DrawRectangle(null, ThinPen(BorderColor, hair), boardRect);
 
         if (_pulseStart >= 0)
         {

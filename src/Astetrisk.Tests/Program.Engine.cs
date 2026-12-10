@@ -60,6 +60,7 @@ internal static partial class Program
     {
         for (var x = 3; x < 7; x++)
         {
+            engine.Board[x, Board.VisibleTopRow - 3] = PieceKind.T;
             engine.Board[x, Board.VisibleTopRow - 2] = PieceKind.T;
             engine.Board[x, Board.VisibleTopRow - 1] = PieceKind.T;
         }
@@ -113,6 +114,7 @@ internal static partial class Program
         // 把堵住生成区的两块搬走，下一块就能正常生成。
         for (var x = 3; x < 7; x++)
         {
+            engine.Board[x, Board.VisibleTopRow - 3] = null;
             engine.Board[x, Board.VisibleTopRow - 2] = null;
             engine.Board[x, Board.VisibleTopRow - 1] = null;
         }
@@ -909,7 +911,7 @@ internal static partial class Program
         var engine = NewEngine(mode: GameMode.Zen);
 
         // 中间四列堆到顶（连着生成区一起堵住），生成位被占。
-        for (var row = Board.VisibleTopRow - 2; row < Board.TotalRows; row++)
+        for (var row = Board.VisibleTopRow - 3; row < Board.TotalRows; row++)
             engine.Board.Fill(new[] { (3, row), (4, row), (5, row), (6, row) }, PieceKind.I);
 
         engine.DebugSetPiece(PieceKind.I, Rotation.Zero, 0, Board.VisibleTopRow, false);

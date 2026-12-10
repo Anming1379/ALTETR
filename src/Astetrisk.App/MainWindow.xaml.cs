@@ -235,6 +235,9 @@ public partial class MainWindow : Window
     /// <summary>自检用：冻住时钟，方便截图。</summary>
     internal void FreezeForSmoke() => _running = false;
 
+    /// <summary>自检用：截图前收掉失焦遮罩（自检窗口常被控制台抢焦点，否则整片发暗）。</summary>
+    internal void ClearFocusOverlayForSmoke() => FocusOverlay.Visibility = Visibility.Collapsed;
+
     internal string SoundProbe()
     {
         var names = new[] { "move", "rotate", "spin", "soft", "hdrop", "hold", "lose",
@@ -2171,18 +2174,25 @@ public partial class MainWindow : Window
             return;
         }
 
-        var cellWidth = view.ActualWidth / Astetrisk.Core.Board.Width;
-        var cellHeight = view.ActualHeight / Astetrisk.Core.Board.VisibleRows;
+        // 场地现在上方还多了 3 行"溢出区"，自己按 ActualHeight/20 算格子会算歪，
+        // 所以直接问 BoardView 要格子映射。
+        if (view.CellSize < 2)
+        {
+            fx.Burst(FxKind.Spin, System.Array.Empty<int>(), colour);
+            return;
+        }
 
         var sumX = 0.0;
         var sumY = 0.0;
         var counted = 0;
         foreach (var (x, row) in cells)
         {
-            var screenRow = row - Astetrisk.Core.Board.VisibleTopRow;
-            if (screenRow < -2 || screenRow >= Astetrisk.Core.Board.VisibleRows) continue;
-            sumX += (x + 0.5) * cellWidth;
-            sumY += (screenRow + 0.5) * cellHeight;
+            if (row < Astetrisk.Core.Board.VisibleTopRow - 3 ||
+                row >= Astetrisk.Core.Board.TotalRows) continue;
+
+            var center = view.CellCenter(x, row);
+            sumX += center.X;
+            sumY += center.Y;
             counted++;
         }
 

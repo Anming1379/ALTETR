@@ -360,6 +360,10 @@ public partial class App : Application
 
         try
         {
+            // 自检窗口常被控制台抢走焦点，"OUT OF FOCUS" 那层遮罩会把整张图压暗，
+            // 截图前先收掉，保证取样/看图看到的是真实颜色。
+            window.ClearFocusOverlayForSmoke();
+
             var output = Path.Combine(Path.GetTempPath(), $"astetrisk-smoke-{mode}.png");
             var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
             var content = (FrameworkElement)window.Content;

@@ -19,9 +19,9 @@ public static class Pieces
     /// 再跟着重力落进场地（TETR.IO 也是从场外落进来的）。
     /// I 的掩码第一行是空的，所以它的包围盒要再往上一行。
     /// </summary>
-    public const int SpawnRowJlstz = Board.VisibleTopRow - 2;
-    public const int SpawnRowO = Board.VisibleTopRow - 2;
-    public const int SpawnRowI = Board.VisibleTopRow - 3;
+    public const int SpawnRowJlstz = Board.VisibleTopRow - 3;
+    public const int SpawnRowO = Board.VisibleTopRow - 3;
+    public const int SpawnRowI = Board.VisibleTopRow - 4;
 
     private static readonly string[][] Masks =
     {
