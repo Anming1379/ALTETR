@@ -81,10 +81,13 @@ public sealed class BoardView : FrameworkElement
 
     public BoardView()
     {
-        // 溢出区已经在控件内部（见 MeasureOverride），裁到控件边界没有问题。
-        ClipToBounds = true;
+        // 溢出的行画在场地矩形上方（控件外面），裁到控件边界就看不见了。
+        ClipToBounds = false;
         Cursor = Cursors.Arrow;
     }
+
+    /// <summary>自检用：最近一次 Measure 的输入和一个算出来的格子大小。</summary>
+    public string MeasureProbe { get; private set; } = "none";
 
     /// <summary>当前格子的边长（DIP）。渲染过一次之后才有意义。</summary>
     public double CellSize => _cell;
@@ -207,22 +210,30 @@ public sealed class BoardView : FrameworkElement
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         if (scale <= 0) scale = 1;
 
-        // 控件高度 = 场地 20 行 + 上方 3 行"溢出区"（方块从场外落进来时露在这里）。
-        // 把溢出区算进来，格子就会自动缩小一点，保证场地上方那几行永远看得见。
-        var totalRows = Board.VisibleRows + MaxOverflowRows;
+        // 算格子大小时按「20 + 上下各 3 行」预留：上方那 3 行放溢出区，
+        // 下方那 3 行只是让场地在窗口里保持垂直居中（不然会被溢出区顶得偏下）。
+        var reservedRows = Board.VisibleRows + MaxOverflowRows * 2;
+
+        // 父级高度无限 = 外面套了 Viewbox（对战），整体会被等比缩放。
+        // 这种情况把溢出区算进控件自己的高度，缩放时才会给它留地方，不会被窗口顶边切掉；
+        // 有确定高度时（单人）控件只占场地 20 行，溢出区画到控件外面，场地保持居中。
+        var reserveBand = double.IsInfinity(availableSize.Height);
+        var layoutRows = reserveBand ? Board.VisibleRows + MaxOverflowRows : Board.VisibleRows;
 
         var maxWidth = double.IsInfinity(availableSize.Width) ? MaxCellSize * Board.Width : availableSize.Width;
-        var maxHeight = double.IsInfinity(availableSize.Height) ? MaxCellSize * totalRows : availableSize.Height;
+        var maxHeight = double.IsInfinity(availableSize.Height) ? MaxCellSize * reservedRows : availableSize.Height;
 
         var cellPixels = Math.Floor(Math.Min(
-            Math.Min(maxWidth * scale / Board.Width, maxHeight * scale / totalRows),
+            Math.Min(maxWidth * scale / Board.Width, maxHeight * scale / reservedRows),
             MaxCellSize * scale));
         if (cellPixels < 8) cellPixels = 8;
 
         BlockVisuals.SetPixelScale(scale);
 
         var cell = cellPixels / scale;
-        return new Size(cell * Board.Width, cell * totalRows);
+        MeasureProbe = $"avail={availableSize.Width:0.#}x{availableSize.Height:0.#} " +
+                       $"scale={scale:0.##} rows={reservedRows} layout={layoutRows} cell={cell:0.##}";
+        return new Size(cell * Board.Width, cell * layoutRows);
     }
 
     public GameEngine? Engine { get; set; }
@@ -336,7 +347,7 @@ public sealed class BoardView : FrameworkElement
 
         var cellPixels = Math.Floor(Math.Min(
             ActualWidth * scale / Board.Width,
-            ActualHeight * scale / (Board.VisibleRows + MaxOverflowRows)));
+            ActualHeight * scale / Board.VisibleRows));
         if (cellPixels < 4) return;
 
         BlockVisuals.SetPixelScale(scale);
@@ -345,9 +356,8 @@ public sealed class BoardView : FrameworkElement
         var boardWidth = cell * Board.Width;
         var boardHeight = cell * Board.VisibleRows;
 
-        // 场地贴着控件底部，剩下的高度全给上方那几行溢出区。
         var originX = Math.Round((ActualWidth - boardWidth) / 2 * scale) / scale;
-        var originY = Math.Round((ActualHeight - boardHeight) * scale) / scale;
+        var originY = Math.Round((ActualHeight - boardHeight) / 2 * scale) / scale;
 
         _cell = cell;
         _originX = originX;

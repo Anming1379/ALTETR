@@ -419,7 +419,8 @@ public partial class MainWindow : Window
         var board = Board.TranslatePoint(new Point(0, 0), this).X;
         var hold = HoldPreview.TranslatePoint(new Point(0, 0), this).X;
         var next = Next1.TranslatePoint(new Point(0, 0), this).X;
-        return $"board={board:0.0} hold={hold:0.0} next={next:0.0}";
+        return $"board={board:0.0} hold={hold:0.0} next={next:0.0} " +
+               $"solo={Board.ActualWidth:0.#}x{Board.ActualHeight:0.#} [{Board.MeasureProbe}]";
     }
 
     /// <summary>自检用：把第一行（DAS）的滑条向右拨一格，验证 控件 → 设置 → 存档 的链路。</summary>
