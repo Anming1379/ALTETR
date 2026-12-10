@@ -1,6 +1,7 @@
 ﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:local="clr-namespace:Astetrisk.App">
+                    xmlns:local="clr-namespace:Astetrisk.App"
+                    xmlns:views="clr-namespace:Astetrisk.App.Views">
 
     <!-- 色板：Catppuccin Mocha -->
     <SolidColorBrush x:Key="BgBrush" Color="#11111b" />
@@ -249,6 +250,9 @@
             </Setter.Value>
         </Setter>
     </Style>
+
+    <!-- 垃圾槽高度 = BoardView 控件高度 x 场地占比（控件上面还有溢出区，不能直接绑 ActualHeight） -->
+    <local:RatioConverter x:Key="FieldHeightConverter" Ratio="{x:Static views:BoardView.FieldRatio}" />
 
     <Style x:Key="MenuButton" TargetType="Button">
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />

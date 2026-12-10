@@ -365,6 +365,9 @@ public partial class MainWindow : Window
           $"ai={_botLevel}/{_match.Ai.PiecesPlaced}块/{_match.Ai.Lines}行 " +
           $"player={_match.Player.PiecesPlaced}块/{_match.Player.Lines}行 " +
           $"board={VsPlayerBoard.ActualWidth:0}x{VsPlayerBoard.ActualHeight:0} " +
+          $"meter={VsPlayerGarbage.ActualWidth:0}x{VsPlayerGarbage.ActualHeight:0}" +
+          $"@{VsPlayerGarbage.TranslatePoint(new Point(0, 0), this).Y:0}/" +
+          $"{VsPlayerBoard.TranslatePoint(new Point(0, 0), this).Y:0} " +
           $"window={Width:0}x{Height:0}";
 
     /// <summary>自检用：模拟把鼠标移到标题上。</summary>

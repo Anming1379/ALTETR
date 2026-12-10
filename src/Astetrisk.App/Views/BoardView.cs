@@ -77,7 +77,11 @@ public sealed class BoardView : FrameworkElement
     /// 场地顶边以上最多还能画几行"溢出"的方块（堆叠/方块超出可见区时）。
     /// 这些行画在场地矩形之外（控件上方），所以不能把控件裁到自己的边界。
     /// </summary>
-    public const int MaxOverflowRows = 3;
+    public const int MaxOverflowRows = 4;
+
+    /// <summary>场地高度占控件高度的比例（控件上面还留了 MaxOverflowRows 行给溢出区）。</summary>
+    public static readonly double FieldRatio =
+        Board.VisibleRows / (double)(Board.VisibleRows + MaxOverflowRows);
 
     public BoardView()
     {
@@ -357,7 +361,10 @@ public sealed class BoardView : FrameworkElement
         var boardHeight = cell * Board.VisibleRows;
 
         var originX = Math.Round((ActualWidth - boardWidth) / 2 * scale) / scale;
-        var originY = Math.Round((ActualHeight - boardHeight) / 2 * scale) / scale;
+
+        // 场地靠控件**底部**放：控件上方剩下的高度就是溢出区。
+        // 单人模式控件高度就等于场地（溢出区画到控件外面），所以这里算出来是 0。
+        var originY = Math.Round((ActualHeight - boardHeight) * scale) / scale;
 
         _cell = cell;
         _originX = originX;
