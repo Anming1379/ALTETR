@@ -2310,6 +2310,10 @@ public partial class MainWindow : Window
         _engine.ZenPaint(6, bottom - 4);
         _engine.ZenPaint(4, bottom - 5);
 
+        // 顺便验证擦除：画一排再擦一半，空行上不该残留垃圾高光线。
+        for (var x = 0; x < Astetrisk.Core.Board.Width; x++) _engine.ZenPaint(x, bottom - 6);
+        for (var x = 0; x < Astetrisk.Core.Board.Width; x += 2) _engine.ZenErase(x, bottom - 6);
+
         _engine.ZenFinishEdit();
         Board.InvalidateVisual();
         UpdateHud();

@@ -134,6 +134,7 @@ internal static partial class Program
         TestAutoLockOnStillLocks();
         TestZenPaintAndErase();
         TestZenFullRowClearsOnFinish();
+        TestZenEraseClearsGarbageFlag();
         TestZenPaintSkipsActivePiece();
 
         FlushSection();

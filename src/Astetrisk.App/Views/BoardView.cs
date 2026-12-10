@@ -287,7 +287,7 @@ public sealed class BoardView : FrameworkElement
     private static bool SameBlock(Board board, int x, int row, PieceKind kind, bool garbage, bool vertical)
     {
         if (board[x, row] != kind) return false;
-        if (board.IsGarbage(x, row) != garbage) return false;
+        if (board.IsGarbageBlock(x, row) != garbage) return false;
         return !(vertical && garbage);
     }
 
@@ -392,7 +392,7 @@ public sealed class BoardView : FrameworkElement
             {
                 var kind = board[x, boardRow];
                 if (kind is null) continue;
-                var garbage = board.IsGarbage(x, boardRow);
+                var garbage = board.IsGarbageBlock(x, boardRow);
                 var edges = BoardEdges(board, x, boardRow, kind.Value, garbage);
                 BlockVisuals.DrawFill(dc, kind.Value, originX + x * cell, py, cell, edges, garbage);
             }
@@ -429,7 +429,7 @@ public sealed class BoardView : FrameworkElement
             {
                 var kind = board[x, boardRow];
                 if (kind is null) continue;
-                var garbage = board.IsGarbage(x, boardRow);
+                var garbage = board.IsGarbageBlock(x, boardRow);
                 var edges = BoardEdges(board, x, boardRow, kind.Value, garbage);
                 BlockVisuals.DrawOutline(dc, kind.Value, originX + x * cell, py, cell, false, edges, garbage);
             }
@@ -446,14 +446,14 @@ public sealed class BoardView : FrameworkElement
 
             while (x < Board.Width)
             {
-                if (!board.IsGarbage(x, boardRow))
+                if (!board.IsGarbageBlock(x, boardRow))
                 {
                     x++;
                     continue;
                 }
 
                 var runStart = x;
-                while (x < Board.Width && board.IsGarbage(x, boardRow)) x++;
+                while (x < Board.Width && board.IsGarbageBlock(x, boardRow)) x++;
                 var runWidth = (x - runStart) * cell;
 
                 dc.DrawRectangle(
@@ -461,8 +461,8 @@ public sealed class BoardView : FrameworkElement
                     null,
                     new Rect(originX + runStart * cell + 1, py + 1, Math.Max(1, runWidth - 2), 1));
 
-                if (boardRow == 0 || !board.IsGarbage(runStart, boardRow - 1) ||
-                    x - 1 >= Board.Width || !board.IsGarbage(x - 1, boardRow - 1))
+                if (boardRow == 0 || !board.IsGarbageBlock(runStart, boardRow - 1) ||
+                    x - 1 >= Board.Width || !board.IsGarbageBlock(x - 1, boardRow - 1))
                 {
                     dc.DrawRectangle(
                         GarbageCapBrush,

@@ -847,6 +847,32 @@ internal static partial class Program
         Assert(!engine.ZenPaint(3, Board.VisibleTopRow - 1), "可见区之上不该能画");
     }
 
+    /// <summary>
+    /// 擦掉格子必须连垃圾标记一起清掉。回归用例：以前只把格子设成 null，
+    /// "这是垃圾"的标记留在那儿，渲染时那条垃圾高光线会横在空行上，看起来像白色残留。
+    /// </summary>
+    private static void TestZenEraseClearsGarbageFlag()
+    {
+        var engine = NewEngine(b => b.AutoLock = true, GameMode.Zen);
+        var row = Board.TotalRows - 1;
+
+        engine.ZenBeginEdit();
+        Assert(engine.ZenPaint(2, row), "空格子应该能画上");
+        Assert(engine.Board.IsGarbage(2, row), "画上去的应该是垃圾格");
+
+        Assert(engine.ZenErase(2, row), "右键应该能擦掉");
+        Assert(engine.Board[2, row] is null, "擦完格子应该空了");
+        Assert(!engine.Board.IsGarbage(2, row), "擦完垃圾标记也必须清掉，否则空行上会留高光线");
+        Assert(!engine.Board.IsGarbageBlock(2, row), "空格子不该算垃圾块");
+
+        // 直接写 indexer 也是一样：设成 null 就顺手把标记清掉。
+        engine.Board[5, row] = PieceKind.T;
+        engine.Board.MarkGarbage(5, row);
+        Assert(engine.Board.IsGarbageBlock(5, row), "有方块 + 标记才算垃圾块");
+        engine.Board[5, row] = null;
+        Assert(!engine.Board.IsGarbage(5, row), "清空格子时标记应自动清掉");
+    }
+
     private static void TestZenFullRowClearsOnFinish()
     {
         var engine = NewEngine(b => b.AutoLock = true, GameMode.Zen);

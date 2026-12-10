@@ -28,7 +28,15 @@ public sealed class Board
     public PieceKind? this[int x, int row]
     {
         get => _cells[Index(x, row)];
-        set => _cells[Index(x, row)] = value;
+
+        // 清空格子时必须连"这是垃圾"的标记一起清掉，否则会出现
+        // "格子空了但还标着垃圾"的残留 —— 渲染时那条垃圾高光线会横在空行上（白线）。
+        set
+        {
+            var index = Index(x, row);
+            _cells[index] = value;
+            if (value is null) _garbage[index] = false;
+        }
     }
 
     public bool IsInside(int x, int row) => x >= 0 && x < Width && row >= 0 && row < TotalRows;
@@ -38,6 +46,12 @@ public sealed class Board
 
     /// <summary>自检用：把某个格子标记成垃圾。</summary>
     public void MarkGarbage(int x, int row) => _garbage[Index(x, row)] = true;
+
+    /// <summary>把一格彻底清掉（格子 + 垃圾标记）。</summary>
+    public void Erase(int x, int row) => this[x, row] = null;
+
+    /// <summary>这一格是不是"真的有方块、而且是垃圾"（垃圾标记残留不算）。</summary>
+    public bool IsGarbageBlock(int x, int row) => IsGarbage(x, row) && _cells[Index(x, row)] is not null;
 
     /// <summary>格子在场地外或已被占据，视为不可放置。</summary>
     public bool IsBlocked(int x, int row) =>

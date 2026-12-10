@@ -633,7 +633,7 @@ public sealed class GameEngine
         if (!CanPaint(x, row)) return false;
         if (_board[x, row] is null) return false;
 
-        _board[x, row] = null;
+        _board.Erase(x, row);
         return true;
     }
 
