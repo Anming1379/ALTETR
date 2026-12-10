@@ -1,6 +1,6 @@
 ﻿# Λstetrisk
 
-仿 TETR.IO 的离线俄罗斯方块（C# / .NET 10 / WPF），包含 **40 Lines**、**Zen** 与 **VS AI**（对战 AI）三个模式。
+离线俄罗斯方块（C# / .NET 10 / WPF），包含 **40 Lines**、**Zen** 与 **VS AI**（对战 AI）三个模式。
 （项目名 / 程序文件名是 `Astetrisk`，游戏里显示的标题是 `Λstetrisk`。）
 
 ## 环境
