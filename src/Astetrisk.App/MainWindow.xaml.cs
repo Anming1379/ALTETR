@@ -105,6 +105,10 @@ public partial class MainWindow : Window
 
         _settings = AppStorage.Load("settings.json", () => new PlayerSettings());
 
+        // 旧版本的默认 ARR 是 33ms（现在是 30ms）：存档里正好是 33 的按新默认处理，
+        // 不然老玩家会一直停在旧默认值上。
+        if (_settings.ArrMs == 33) _settings.ArrMs = new PlayerSettings().ArrMs;
+
         // 锁定延迟 / 落地重置上限 / 预览数量属于手感基准，不开放调整：
         // 老存档里如果存过别的值，统一拉回标准值，所有人的判定完全一致。
         _settings.LockDelayMs = new PlayerSettings().LockDelayMs;

@@ -10,7 +10,7 @@ public sealed class PlayerSettings
 {
     public int DasMs { get; set; } = 100;
 
-    public int ArrMs { get; set; } = 33;
+    public int ArrMs { get; set; } = 30;
 
     /// <summary>0 表示 ∞（瞬间软降到底）。</summary>
     public int Sdf { get; set; }

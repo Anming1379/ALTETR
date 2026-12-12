@@ -58,7 +58,7 @@ public sealed class GameConfig
     public int DasMs { get; init; } = 100;
 
     /// <summary>自动重复间隔，0 = 瞬间贴墙。</summary>
-    public int ArrMs { get; init; } = 33;
+    public int ArrMs { get; init; } = 30;
 
     /// <summary>Soft Drop Factor：软降速度 = 重力速度 x SDF；0 表示 ∞（瞬间落底）。</summary>
     public int Sdf { get; init; }
