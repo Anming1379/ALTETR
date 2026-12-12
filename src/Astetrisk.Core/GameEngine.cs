@@ -51,6 +51,7 @@ public sealed class GameEngine
     private int _gravityMs;
     private int _dasMs;
     private int _arrMs;
+    private int _tapGuardMs;
     private int _lockDelayMs;
     private bool _autoLock;
     private int _sdf;
@@ -131,6 +132,7 @@ public sealed class GameEngine
         _gravityMs = config.GravityMsPerCell;
         _dasMs = config.DasMs;
         _arrMs = config.ArrMs;
+        _tapGuardMs = config.TapGuardMs;
         _lockDelayMs = config.LockDelayMs;
         _autoLock = config.AutoLock;
         _sdf = config.Sdf;
@@ -152,6 +154,7 @@ public sealed class GameEngine
         int? gravityMsPerCell = null,
         int? dasMs = null,
         int? arrMs = null,
+        int? tapGuardMs = null,
         int? lockDelayMs = null,
         int? sdf = null,
         int? maxLockResets = null,
@@ -166,6 +169,7 @@ public sealed class GameEngine
         if (gravityMsPerCell is { } gravity) _gravityMs = Math.Max(0, gravity);
         if (dasMs is { } das) _dasMs = Math.Max(0, das);
         if (arrMs is { } arr) _arrMs = Math.Max(0, arr);
+        if (tapGuardMs is { } guard) _tapGuardMs = Math.Max(0, guard);
         if (lockDelayMs is { } lockMs) _lockDelayMs = Math.Max(0, lockMs);
         if (sdf is { } soft) _sdf = Math.Max(0, soft);
         if (maxLockResets is { } resets) _maxLockResets = Math.Max(0, resets);
@@ -775,7 +779,14 @@ public sealed class GameEngine
         if (!_arrRunning)
         {
             _dasElapsed += dt;
-            if (_dasElapsed < _dasMs) return;
+
+            // 轻点保护：DAS 再短，第一次连发也不能早于 _tapGuardMs（0 = 关闭）。
+            // 用 arrMs 反推"开始连发"的时点，保证首次连发正好落在下限上，
+            // 这样默认的 DAS 100 + ARR 30 一点都不会变慢。
+            var armAt = _tapGuardMs <= 0
+                ? _dasMs
+                : Math.Max(_dasMs, _tapGuardMs - Math.Max(0, _arrMs));
+            if (_dasElapsed < armAt) return;
 
             _arrRunning = true;
             _arrElapsed = 0;

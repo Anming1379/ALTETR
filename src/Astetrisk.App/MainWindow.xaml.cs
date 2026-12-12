@@ -100,8 +100,15 @@ public partial class MainWindow : Window
         InitializeComponent();
         CompositionTarget.Rendering += OnRendering;
 
-        // 标题栏跟随系统暗色主题（DWM 属性），窗口句柄要在 SourceInitialized 之后才有。
-        SourceInitialized += (_, _) => DarkTitleBar.Apply(this);
+        // 游戏里没有文本输入：关掉 IME，避免中文输入法吞掉 A/D/W/S 的按下/松开。
+        InputMethod.SetIsInputMethodEnabled(this, false);
+
+        // 标题栏跟随系统暗色主题、禁用 IME 都要等窗口句柄创建之后。
+        SourceInitialized += (_, _) =>
+        {
+            DarkTitleBar.Apply(this);
+            ImeGuard.Disable(this);
+        };
 
         _settings = AppStorage.Load("settings.json", () => new PlayerSettings());
 
@@ -487,6 +494,7 @@ public partial class MainWindow : Window
             AutoLock = mode != GameMode.Zen || _settings.AutoLock,
             DasMs = _settings.DasMs,
             ArrMs = _settings.ArrMs,
+            TapGuardMs = _settings.TapGuardMs,
             Sdf = _settings.Sdf,
             NextPreview = _settings.NextPreview,
             ReadyMs = CountdownStepMs * 3,
@@ -510,7 +518,6 @@ public partial class MainWindow : Window
         _countdownShown = 0;
         _escapeHeldAt = -1;
         FocusOverlay.Visibility = Visibility.Collapsed;
-        UpdateCapsLockNotice();
 
         if (MenuRoot.Visibility == Visibility.Visible) Anim.FadeOut(MenuRoot, 140);
         if (SettingsRoot.Visibility == Visibility.Visible) Anim.FadeOut(SettingsRoot, 120);
@@ -582,6 +589,7 @@ public partial class MainWindow : Window
         MaxLockResets = _settings.MaxLockResets,
         DasMs = _settings.DasMs,
         ArrMs = _settings.ArrMs,
+        TapGuardMs = _settings.TapGuardMs,
         Sdf = _settings.Sdf,
         NextPreview = _settings.NextPreview,
         ReadyMs = CountdownStepMs * 3,
@@ -1316,6 +1324,10 @@ public partial class MainWindow : Window
             () => _settings.ArrMs, v => { _settings.ArrMs = v; ApplyZenLive(); },
             v => v == 0 ? "INSTANT" : $"{v} MS");
 
+        ZenSlider("TAP GUARD", "轻点保护", 0, 300, 10,
+            () => _settings.TapGuardMs, v => { _settings.TapGuardMs = v; ApplyZenLive(); },
+            v => v == 0 ? "OFF" : $"{v} MS");
+
         ZenSlider("SOFT DROP", "软降速度", 0, 60, 5,
             () => _settings.Sdf, v => { _settings.Sdf = v; ApplyZenLive(); },
             v => v == 0 ? "INFINITE" : $"{v}x");
@@ -1444,6 +1456,7 @@ public partial class MainWindow : Window
             gravityMsPerCell: ZenGravity.MsAt(_settings.ZenGravityPreset),
             dasMs: _settings.DasMs,
             arrMs: _settings.ArrMs,
+            tapGuardMs: _settings.TapGuardMs,
             lockDelayMs: _settings.LockDelayMs,
             sdf: _settings.Sdf,
             maxLockResets: _settings.MaxLockResets,
@@ -1471,7 +1484,7 @@ public partial class MainWindow : Window
         SettingsRows.Children.Clear();
         _settingRefreshers.Clear();
 
-        var handling = AddSection("HANDLING", "手感", "DAS / ARR / 软降");
+        var handling = AddSection("HANDLING", "手感", "DAS / ARR / 轻点保护 / 软降");
 
         AddSlider(handling, "DAS", "横移延迟", 0, 300, 5,
             () => _settings.DasMs, v => _settings.DasMs = v,
@@ -1480,6 +1493,11 @@ public partial class MainWindow : Window
         AddSlider(handling, "ARR", "横移连发间隔", 0, 200, 5,
             () => _settings.ArrMs, v => _settings.ArrMs = v,
             v => v == 0 ? "INSTANT" : $"{v} MS");
+
+        AddSlider(handling, "TAP GUARD", "轻点保护", 0, 300, 10,
+            () => _settings.TapGuardMs, v => _settings.TapGuardMs = v,
+            v => v == 0 ? "OFF" : $"{v} MS",
+            "首次横移连发不早于按下后这个时间；轻点只走一格，长按超过它才进入连发。0 = 关闭。");
 
         AddSlider(handling, "SOFT DROP", "软降速度", 0, 60, 5,
             () => _settings.Sdf, v => _settings.Sdf = v,
@@ -1705,7 +1723,7 @@ public partial class MainWindow : Window
 
     /// <summary>滑条型设置项：拖动即生效，右侧显示当前值。</summary>
     private void AddSlider(Panel parent, string title, string chinese, int min, int max, int step,
-        Func<int> get, Action<int> set, Func<int, string> format)
+        Func<int> get, Action<int> set, Func<int, string> format, string? tooltip = null)
     {
         var row = NewSettingRow(parent);
         AddRowLabel(row, title, chinese);
@@ -1723,6 +1741,7 @@ public partial class MainWindow : Window
             Margin = new Thickness(0, 0, 16, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Value = Math.Clamp(get(), min, max),
+            ToolTip = tooltip,
         };
         Grid.SetColumn(slider, 1);
 
@@ -2017,29 +2036,12 @@ public partial class MainWindow : Window
 
         if (_engine is not null)
         {
-            var delta = now - _lastFrameMs;
-            _lastFrameMs = now;
+            AdvanceEngine(now);
 
-            if (delta < 0) delta = 0;
-            if (delta > 50) delta = 50; // 卡顿后不要一次性追帧，避免时间跳跃
-
-            if (_running)
+            if (_running && now - _hudAtMs >= 50)
             {
-                if (_match is not null) TickVersus((int)delta, now);
-                else
-                {
-                    for (var i = 0; i < delta; i++) _engine.Update(1);
-
-                    foreach (var ev in _engine.DrainEvents()) HandleEvent(ev, now);
-                }
-
-                TrackMovementSound();
-
-                if (now - _hudAtMs >= 50)
-                {
-                    _hudAtMs = now;
-                    UpdateHud();
-                }
+                _hudAtMs = now;
+                UpdateHud();
             }
 
             // 对战有自己的倒计时（两个场地同时走），别让单人那套再响一次音效。
@@ -2062,6 +2064,35 @@ public partial class MainWindow : Window
 
         Meteors.Tick(now);
         UpdateOverlayAnimations(now);
+    }
+
+    /// <summary>
+    /// 把引擎推进到 <paramref name="now"/>。渲染帧和按键事件都走这里：
+    /// 按键发生时先把"按下/松开之前"的时间结算完，再改输入状态，
+    /// 这样 DAS/ARR 不会把按键前的那一帧也算进去，松手也不会多走一格。
+    /// </summary>
+    private void AdvanceEngine(long now)
+    {
+        if (_engine is null) return;
+
+        var delta = now - _lastFrameMs;
+        _lastFrameMs = now;
+
+        if (delta < 0) delta = 0;
+        if (delta > 50) delta = 50; // 卡顿后不要一次性追帧，避免时间跳跃
+        if (!_running || delta == 0) return;
+
+        if (_match is not null)
+        {
+            TickVersus((int)delta, now);
+        }
+        else
+        {
+            for (var i = 0; i < delta; i++) _engine.Update(1);
+            foreach (var ev in _engine.DrainEvents()) HandleEvent(ev, now);
+        }
+
+        TrackMovementSound();
     }
 
     /// <summary>按住 ESC 满 1 秒回菜单。</summary>
@@ -2780,14 +2811,14 @@ public partial class MainWindow : Window
             return;
         }
 
-        UpdateCapsLockNotice();
-
         var action = ActionForKey(e.Key);
         if (action is null) return;
 
         e.Handled = true;
         if (e.IsRepeat) return; // DAS/ARR 由引擎自己算，忽略系统重复
         if (_engine is null) return;
+
+        AdvanceEngine(_clock.ElapsedMilliseconds);
 
         var rotationsBefore = _engine.RotationCount;
         _engine.Press(action.Value);
@@ -2804,12 +2835,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        UpdateCapsLockNotice();
-
         var action = ActionForKey(e.Key);
         if (action is null) return;
 
         e.Handled = true;
+        if (_engine is not null) AdvanceEngine(_clock.ElapsedMilliseconds);
         _engine?.Release(action.Value);
     }
 
@@ -2827,27 +2857,9 @@ public partial class MainWindow : Window
 
     private void OnActivated(object? sender, EventArgs e)
     {
+        // 输入法有时会在窗口重新获得焦点时又挂回来，激活时再清一次。
+        ImeGuard.Disable(this);
         FocusOverlay.Visibility = Visibility.Collapsed;
-        UpdateCapsLockNotice();
-    }
-
-    /// <summary>没开大写锁定的时候提醒一下（只在对局中显示）。</summary>
-    private void UpdateCapsLockNotice()
-    {
-        var capsOn = Keyboard.IsKeyToggled(Key.CapsLock);
-        NoticeText.Text = "大写锁定未开启 CAPS LOCK OFF";
-
-        if (!_running || capsOn)
-        {
-            NoticeText.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        if (NoticeText.Visibility != Visibility.Visible)
-        {
-            NoticeText.Visibility = Visibility.Visible;
-            Anim.FadeIn(NoticeText, 200);
-        }
     }
 
     private void PlayActionSound(GameAction action, GameEngine engine, bool rotated)

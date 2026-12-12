@@ -25,6 +25,7 @@ internal static partial class Program
         public bool AutoLock { get; set; } = true;
         public int DasMs { get; set; } = 110;
         public int ArrMs { get; set; }
+        public int TapGuardMs { get; set; } = 130;
         public int Sdf { get; set; } = 20;
         public int GravityMsPerCell { get; set; } = 950;
         public int ReadyMs { get; set; }
@@ -40,6 +41,7 @@ internal static partial class Program
             AutoLock = AutoLock,
             DasMs = DasMs,
             ArrMs = ArrMs,
+            TapGuardMs = TapGuardMs,
             Sdf = Sdf,
             GravityMsPerCell = GravityMsPerCell,
             ReadyMs = ReadyMs,
@@ -218,7 +220,8 @@ internal static partial class Program
 
     private static void TestDasAndArr()
     {
-        // ARR = 0：DAS 到点后瞬间贴墙。
+        // ARR = 0：轻点保护的下限（130ms）到点后瞬间贴墙。
+        // 以前是 DAS 100ms 就开始贴墙，但那样 100ms 的轻点也会滑到墙边。
         var fast = NewEngine(b =>
         {
             b.DasMs = 100;
@@ -228,11 +231,11 @@ internal static partial class Program
         fast.Press(GameAction.MoveRight);
         Assert(fast.CurrentPiece!.Value.X == 4, "按下立刻移动一格");
 
-        fast.Update(99);
-        Assert(fast.CurrentPiece!.Value.X == 4, "DAS 未到点时不应重复");
+        fast.Update(129);
+        Assert(fast.CurrentPiece!.Value.X == 4, "轻点保护内不应重复");
 
         fast.Update(1);
-        Assert(fast.CurrentPiece!.Value.X == 7, $"ARR=0 应贴墙到 x=7，实际 {fast.CurrentPiece!.Value.X}");
+        Assert(fast.CurrentPiece!.Value.X == 7, $"ARR=0 应在 130ms 贴墙到 x=7，实际 {fast.CurrentPiece!.Value.X}");
         fast.Release(GameAction.MoveRight);
 
         // ARR = 100：每 100ms 移动一格。
@@ -253,6 +256,79 @@ internal static partial class Program
 
         slow.Update(200); // ARR 两次
         Assert(slow.CurrentPiece!.Value.X == 4, $"ARR 连续应再移动两格，实际 {slow.CurrentPiece!.Value.X}");
+    }
+
+    private static void TestTapGuardDoesNotSlowDefaults()
+    {
+        // 默认 DAS 100 + ARR 30：第一次连发仍然正好在 130ms，轻点保护不能改变默认手感。
+        var engine = NewEngine(b =>
+        {
+            b.DasMs = 100;
+            b.ArrMs = 30;
+        });
+        engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 0, 20, false);
+        engine.Press(GameAction.MoveRight);
+
+        engine.Update(100); // DAS 到点，开始等 ARR
+        engine.Update(29);
+        Assert(engine.CurrentPiece!.Value.X == 1, "默认手感在 129ms 时不该连发");
+
+        engine.Update(1);
+        Assert(engine.CurrentPiece!.Value.X == 2, "默认手感应在 130ms 连发第二格");
+    }
+
+    private static void TestTapGuardStopsLowDasSlide()
+    {
+        // DAS 45 + ARR 30：没有保护时 120ms 轻点会走 3 格；有保护后只走 1 格。
+        var engine = NewEngine(b =>
+        {
+            b.DasMs = 45;
+            b.ArrMs = 30;
+        });
+        engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 3, 20, false);
+        engine.Press(GameAction.MoveRight);
+
+        engine.Update(120);
+        Assert(engine.CurrentPiece!.Value.X == 4, $"低 DAS 轻点 120ms 也只该走一格，实际 {engine.CurrentPiece!.Value.X}");
+
+        engine.Release(GameAction.MoveRight);
+        engine.Update(1000);
+        Assert(engine.CurrentPiece!.Value.X == 4, $"松手后不能再滑，实际 {engine.CurrentPiece!.Value.X}");
+    }
+
+    private static void TestTapGuardAppliesToInstantArr()
+    {
+        // ARR = 0 的"瞬间贴墙"也不能在轻点时抢先触发，否则轻点会直接滑到墙边。
+        var engine = NewEngine(b =>
+        {
+            b.DasMs = 0;
+            b.ArrMs = 0;
+        });
+        engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 3, 20, false);
+        engine.Press(GameAction.MoveRight);
+
+        engine.Update(129);
+        Assert(engine.CurrentPiece!.Value.X == 4, $"轻点保护内 ARR=0 也不该贴墙，实际 {engine.CurrentPiece!.Value.X}");
+
+        engine.Update(1);
+        Assert(engine.CurrentPiece!.Value.X == 7, $"过了轻点保护，ARR=0 应贴墙，实际 {engine.CurrentPiece!.Value.X}");
+    }
+
+    private static void TestTapGuardCanBeDisabled()
+    {
+        // TapGuardMs = 0 时回到旧行为：DAS 45 + ARR 30 在 75ms 就会连发。
+        var engine = NewEngine(b =>
+        {
+            b.DasMs = 45;
+            b.ArrMs = 30;
+            b.TapGuardMs = 0;
+        });
+        engine.DebugSetPiece(PieceKind.T, Rotation.Zero, 3, 20, false);
+        engine.Press(GameAction.MoveRight);
+
+        engine.Update(45); // DAS 到点
+        engine.Update(30); // ARR 到点
+        Assert(engine.CurrentPiece!.Value.X == 5, $"关闭保护后应在 75ms 连发第二格，实际 {engine.CurrentPiece!.Value.X}");
     }
 
     private static void TestDropScoring()

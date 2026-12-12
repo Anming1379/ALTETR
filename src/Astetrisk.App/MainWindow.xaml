@@ -151,16 +151,6 @@
                     </StackPanel>
                 </Border>
 
-
-                <TextBlock x:Name="NoticeText"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Bottom"
-                           Margin="0,0,0,-24"
-                           FontFamily="{x:Static local:AppFonts.Cjk}"
-                           FontSize="10"
-                           Foreground="{StaticResource DimBrush}"
-                           Visibility="Collapsed" />
-
             </Grid>
 
             <!-- 右：顶部 NEXT，底部 PPS -->

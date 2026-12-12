@@ -46,6 +46,10 @@ internal static partial class Program
         TestGravitySpeed();
         TestMoveResetCap();
         TestDasAndArr();
+        TestTapGuardDoesNotSlowDefaults();
+        TestTapGuardStopsLowDasSlide();
+        TestTapGuardAppliesToInstantArr();
+        TestTapGuardCanBeDisabled();
         TestDropScoring();
 
         Section("引擎：Spin 判定");

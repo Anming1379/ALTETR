@@ -12,6 +12,9 @@ public sealed class PlayerSettings
 
     public int ArrMs { get; set; } = 30;
 
+    /// <summary>轻点保护：第一次横移连发不早于按下后多少毫秒；0 = 关闭。</summary>
+    public int TapGuardMs { get; set; } = 130;
+
     /// <summary>0 表示 ∞（瞬间软降到底）。</summary>
     public int Sdf { get; set; }
 

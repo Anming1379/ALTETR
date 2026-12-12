@@ -60,6 +60,12 @@ public sealed class GameConfig
     /// <summary>自动重复间隔，0 = 瞬间贴墙。</summary>
     public int ArrMs { get; init; } = 30;
 
+    /// <summary>
+    /// 轻点保护：第一次横移连发不早于按下后多少毫秒。
+    /// 130 = 默认 DAS 100 + ARR 30；0 = 关闭（DAS 设多低就多早连发）。
+    /// </summary>
+    public int TapGuardMs { get; init; } = 130;
+
     /// <summary>Soft Drop Factor：软降速度 = 重力速度 x SDF；0 表示 ∞（瞬间落底）。</summary>
     public int Sdf { get; init; }
 
