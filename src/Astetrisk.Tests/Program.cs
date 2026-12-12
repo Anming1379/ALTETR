@@ -83,6 +83,7 @@ internal static partial class Program
 
         Section("对战：垃圾队列");
         TestGarbageQueueBasic();
+        TestGarbageQueueLineClearDelay();
         TestGarbageQueueCancel();
         TestGarbageQueueWindup();
         TestGarbageQueueWindupCap();
@@ -100,6 +101,8 @@ internal static partial class Program
         Section("对战：引擎");
         TestVersusReceivesGarbage();
         TestVersusGarbageLiftsPiece();
+        TestVersusLineClearDelaysGarbage();
+        TestVersusLineClearDelaysRemainingGarbage();
         TestVersusSendsAttack();
         TestVersusCancelsFirst();
         TestVersusOpenerPhaseDoublesCancel();

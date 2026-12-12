@@ -1109,7 +1109,9 @@ public sealed class GameEngine
         // 这一块放完才轮到它计数；放在 SpawnNext 之后压，新生成的那块才会跟着一起被顶上去。
         if (_config.Mode == GameMode.Versus && _state == PlayState.Playing)
         {
-            var incoming = _garbage.OnPiecePlaced();
+            // 消行防守：只要这一手消了行，即使攻击为 0 / 已被完全抵消，
+            // 所有待落垃圾也各推迟一块（见 GarbageQueue.OnPiecePlaced）。
+            var incoming = _garbage.OnPiecePlaced(clearedLine: result.Lines > 0);
             if (incoming > 0) StartGarbageRoll(incoming);
         }
     }

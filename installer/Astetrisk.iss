@@ -5,7 +5,7 @@
 ; 缺 .NET 10 桌面运行时时自动下载并静默安装，失败才弹提示。
 
 #ifndef AppVersion
-  #define AppVersion "1.0.2"
+  #define AppVersion "1.0.3"
 #endif
 
 #define AppName "Λstetrisk"

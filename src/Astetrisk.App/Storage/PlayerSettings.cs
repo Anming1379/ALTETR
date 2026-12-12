@@ -8,12 +8,12 @@ namespace Astetrisk.App.Storage;
 /// </summary>
 public sealed class PlayerSettings
 {
-    public int DasMs { get; set; } = 100;
+    public int DasMs { get; set; }
 
-    public int ArrMs { get; set; } = 30;
+    public int ArrMs { get; set; } = 35;
 
     /// <summary>轻点保护：第一次横移连发不早于按下后多少毫秒；0 = 关闭。</summary>
-    public int TapGuardMs { get; set; } = 130;
+    public int TapGuardMs { get; set; } = 90;
 
     /// <summary>0 表示 ∞（瞬间软降到底）。</summary>
     public int Sdf { get; set; }
@@ -25,7 +25,7 @@ public sealed class PlayerSettings
     public int NextPreview { get; set; } = 5;
 
     /// <summary>Zen 的自动固定。关掉后贴地/软降都不锁，必须硬降才固定。</summary>
-    public bool AutoLock { get; set; } = true;
+    public bool AutoLock { get; set; }
 
     public bool ShowGhost { get; set; } = true;
 
@@ -35,7 +35,7 @@ public sealed class PlayerSettings
     public bool ShowCellLines { get; set; }
 
     /// <summary>Zen 重力档位：0 = Relaxed，1 = Engaging，2 = Spicy，3 = Off（不自动下落）。</summary>
-    public int ZenGravityPreset { get; set; }
+    public int ZenGravityPreset { get; set; } = 3;
 
     /// <summary>40 Lines 的固定重力（毫秒/格），跟 teti 的 950 一致。</summary>
     public int FortyLinesGravityMs { get; set; } = 950;

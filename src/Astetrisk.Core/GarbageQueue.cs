@@ -52,13 +52,16 @@ public sealed class GarbageQueue
         public int PiecesTotal;
         public int WaitMs;
         public int WaitTotalMs;
+
+        /// <summary>这一段是不是 Windup（单次 8 行以上）拆出来的第一批。</summary>
+        public bool Windup;
     }
 
     private readonly int _delayPieces;
     private readonly List<Segment> _segments = new();
 
-    /// <summary>还在 Windup 里（第一段比普通延迟更靠后）。</summary>
-    public bool IsWindup => _segments.Count > 1 && _segments[0].PiecesTotal > _delayPieces;
+    /// <summary>还在 Windup 里（队首是单次 8 行以上拆出来的第一批）。</summary>
+    public bool IsWindup => _segments.Count > 0 && _segments[0].Windup;
 
     public GarbageQueue(int delayPieces = DefaultDelayPieces) =>
         _delayPieces = Math.Max(1, delayPieces);
@@ -145,6 +148,7 @@ public sealed class GarbageQueue
                 PiecesTotal = pieces,
                 WaitMs = wait,
                 WaitTotalMs = wait,
+                Windup = i == 0,
             });
             remaining -= take;
             if (isLast) remaining = 0;
@@ -190,15 +194,32 @@ public sealed class GarbageQueue
 
     /// <summary>
     /// 玩家放下了一块方块，推进一次方块计数。
+    /// <paramref name="clearedLine"/> = 这块方块完成了一次消行：
+    /// 即使这次消行的攻击没有抵消任何垃圾，所有待落垃圾也各推迟一块
+    /// （消行的那一块不计入垃圾倒计时）。
     /// 返回这次该压下来的行数（只会是队首那一段，0 表示还没到时候）。
     /// </summary>
-    public int OnPiecePlaced()
+    public int OnPiecePlaced(bool clearedLine = false)
     {
         if (_segments.Count == 0) return 0;
 
         var head = _segments[0];
         head.Pieces = Math.Max(0, head.Pieces - 1);
+        if (clearedLine) PostponeOneTurn();
         return TryDrop();
+    }
+
+    /// <summary>
+    /// 消行防守：每段待落垃圾的方块数门槛都 +1，等于让垃圾多等一块。
+    /// 放在"这块方块扣掉一次计数"之后执行，所以消行的那一块本身不推进垃圾。
+    /// </summary>
+    private void PostponeOneTurn()
+    {
+        foreach (var segment in _segments)
+        {
+            segment.Pieces++;
+            segment.PiecesTotal++;
+        }
     }
 
     /// <summary>两个门槛（时间 + 方块数）都过了才放行队首那一段。</summary>

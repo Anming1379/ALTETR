@@ -37,6 +37,32 @@ internal static partial class Program
         Assert(queue.OnPiecePlaced() == 0, "空队列放块应返回 0");
     }
 
+    private static void TestGarbageQueueLineClearDelay()
+    {
+        var queue = new GarbageQueue(GarbageQueue.DefaultDelayPieces);
+        queue.Send(3);
+        queue.Update(GarbageQueue.DefaultDelayMs); // 时间门槛先满足
+
+        // 消行的那一块不推进垃圾：扣 1 块又补 1 块，仍然要等 2 块。
+        Assert(queue.OnPiecePlaced(clearedLine: true) == 0, "消行的那一块不该让垃圾落下");
+        Assert(queue.PiecesRemaining == GarbageQueue.DefaultDelayPieces,
+            $"消行后仍要等 {GarbageQueue.DefaultDelayPieces} 块，实际 {queue.PiecesRemaining}");
+        Assert(queue.Pending == 3, "没有攻击抵消时，待落垃圾行数不变");
+
+        // 再放两块（都不消行）才落：比平时正好晚一块。
+        Assert(queue.OnPiecePlaced() == 0, "消行后再放第 1 块还不落");
+        Assert(queue.PiecesRemaining == 1, $"消行后第 1 块应剩 1 块，实际 {queue.PiecesRemaining}");
+        Assert(queue.OnPiecePlaced() == 3, "第 2 块才落下 3 行");
+        Assert(queue.Pending == 0, "落下后队列清空");
+
+        // 普通垃圾被消行推迟后 PiecesTotal 也会 +1，不能被误判成 Windup。
+        var normal = new GarbageQueue(GarbageQueue.DefaultDelayPieces);
+        normal.Send(3);
+        normal.Send(3);
+        normal.OnPiecePlaced(clearedLine: true);
+        Assert(!normal.IsWindup, "普通垃圾因消行加一块后不应被误判成 Windup");
+    }
+
     private static void TestGarbageQueueCancel()
     {
         var queue = new GarbageQueue(GarbageQueue.DefaultDelayPieces);
@@ -62,6 +88,7 @@ internal static partial class Program
         Assert(string.Join(",", queue.Segments) == "4,4,1", $"分段应为 4,4,1，实际 {string.Join(",", queue.Segments)}");
         Assert(queue.PiecesRemaining == GarbageQueue.WindupFirstDelayPieces,
             $"第一段应该等 {GarbageQueue.WindupFirstDelayPieces} 块");
+        Assert(queue.IsWindup, "9 行的第一段应该标记为 Windup");
 
         // 每一段都要同时满足：再等 N 块 + 时间到。
         Assert(queue.OnPiecePlaced() == 0, "第 1 块还不落");
@@ -107,6 +134,53 @@ internal static partial class Program
     }
 
     // ---------------------------------------------------------------- 场地垃圾
+
+    /// <summary>单消（攻击 0）：即使没抵消任何垃圾，也要把垃圾推迟一块。</summary>
+    private static void TestVersusLineClearDelaysGarbage()
+    {
+        var engine = NewEngine(mode: GameMode.Versus);
+        engine.ReceiveGarbage(3);
+        Assert(engine.GarbagePiecesRemaining == GarbageQueue.DefaultDelayPieces,
+            $"刚收到垃圾时应等 {GarbageQueue.DefaultDelayPieces} 块");
+
+        var last = Board.TotalRows - 1;
+        for (var x = 1; x < Board.Width; x++) engine.Board[x, last] = PieceKind.T;
+
+        // O 补上最后一列，消掉 1 行；单消攻击是 0，不会抵消垃圾。
+        engine.DebugPlace(PieceKind.O, Rotation.Zero, 0, last - 1);
+        engine.DebugForceLock();
+
+        Assert(engine.Lines == 1, $"应该消 1 行，实际 {engine.Lines} 行");
+        Assert(engine.PendingGarbage == 3, $"单消不该抵消垃圾，待落应为 3，实际 {engine.PendingGarbage}");
+        Assert(engine.GarbagePiecesRemaining == GarbageQueue.DefaultDelayPieces,
+            $"消行的那一块不推进垃圾，仍应等 {GarbageQueue.DefaultDelayPieces} 块，实际 {engine.GarbagePiecesRemaining}");
+    }
+
+    /// <summary>双消（攻击 1，Opener 下抵消 2）：抵消后剩下的垃圾也要各推迟一块。</summary>
+    private static void TestVersusLineClearDelaysRemainingGarbage()
+    {
+        var engine = NewEngine(mode: GameMode.Versus);
+        engine.ReceiveGarbage(4);
+
+        var last = Board.TotalRows - 1;
+        for (var x = 2; x < Board.Width; x++)
+        {
+            engine.Board[x, last] = PieceKind.T;
+            engine.Board[x, last - 1] = PieceKind.T;
+        }
+
+        // 上面留一块，避免这两行消完后触发 All Clear（All Clear 的 +5 攻击会把垃圾全抵消）。
+        engine.Board[5, last - 3] = PieceKind.T;
+
+        engine.DebugPlace(PieceKind.O, Rotation.Zero, 0, last - 1);
+        engine.DebugForceLock();
+
+        Assert(engine.Lines == 2, $"应该消 2 行，实际 {engine.Lines} 行");
+        // 双消攻击 1，前 14 块是 Opener，抵消翻倍到 2 行：4 -> 2。
+        Assert(engine.PendingGarbage == 2, $"Opener 双消应抵消 2 行，待落应为 2，实际 {engine.PendingGarbage}");
+        Assert(engine.GarbagePiecesRemaining == GarbageQueue.DefaultDelayPieces,
+            $"剩余垃圾也要因消行推迟一块，仍应等 {GarbageQueue.DefaultDelayPieces} 块，实际 {engine.GarbagePiecesRemaining}");
+    }
 
     private static void TestBoardAddGarbage()
     {
